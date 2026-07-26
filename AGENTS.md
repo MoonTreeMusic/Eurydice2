@@ -62,3 +62,27 @@ FFPROBE_PATH=C:\path\to\ffprobe.exe
 | `BlobNotFound` | Check `error.code === 'BlobNotFound'`, not message |
 | `Cannot find ffprobe` | Set `FFPROBE_PATH` in `api/.env` |
 | API config empty | API server needs `import 'dotenv/config'` at top of index.ts |
+
+## Production Deployment (Azure App Service)
+
+### Key Vault Setup (for client secret)
+```powershell
+# Create Key Vault
+az keyvault create --name eurydice-kv --resource-group your-rg
+
+# Store client secret
+az keyvault secret set --vault-name eurydice-kv --name AZURE-CLIENT-SECRET --value "your-secret"
+
+# Grant App Service MI access to Key Vault
+$miPrincipalId = az webapp show --name eurydice-api --resource-group your-rg --query identity.principalId -o tsv
+az keyvault set-policy --name eurydice-kv --object-id $miPrincipalId --secret-permissions get list
+
+# In App Service settings, reference the secret:
+# AZURE_CLIENT_SECRET=@Microsoft.KeyVault(SecretUri=https://eurydice-kv.vault.azure.net/secrets/AZURE-CLIENT-SECRET)
+```
+
+### Deploy API
+```powershell
+cd api
+az webapp up --name eurydice-api --resource-group your-rg --zip-deploy
+```
