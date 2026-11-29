@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { createRateLimiter, clientKey, userKey, resetRateLimits } from './rateLimit.js'
+import { describe, it, expect } from 'vitest'
+import { rateLimit } from 'express-rate-limit'
+import { userKey } from './keys.js'
 
 interface MockResponse {
   statusCode: number
@@ -30,95 +31,72 @@ function makeResponse(): MockResponse {
   return res
 }
 
-function makeRequest(ip = '10.0.0.1', alias?: string) {
+function makeRequest(alias?: string, ip = '10.0.0.1') {
   return {
     ip,
     path: '/api/library/tracks',
+    headers: {},
+    // express-rate-limit reads the trust proxy setting from the app.
+    app: { get: () => 1 },
     user: alias ? { alias } : undefined,
   } as never
 }
 
-describe('createRateLimiter', () => {
-  beforeEach(() => {
-    resetRateLimits()
+const tooManyRequests = (_req: unknown, res: MockResponse) => {
+  res.status(429).json({
+    error: 'TooManyRequests',
+    message: 'Too many requests. Please try again later.',
+    statusCode: 429,
   })
+}
 
-  it('allows requests up to the limit', () => {
-    const limiter = createRateLimiter({ windowMs: 60_000, max: 3, name: 'test-allow' })
-    const next = vi.fn()
+function makeLimiter(limit: number) {
+  return rateLimit({
+    windowMs: 60_000,
+    limit,
+    keyGenerator: userKey,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler: tooManyRequests as never,
+  })
+}
+
+describe('rate limiting', () => {
+  it('allows requests up to the limit and rejects the rest with 429', async () => {
+    const limiter = makeLimiter(3)
+    const allowed: MockResponse[] = []
 
     for (let i = 0; i < 3; i++) {
-      limiter(makeRequest(), makeResponse() as never, next)
+      const res = makeResponse()
+      await limiter(makeRequest('alias-aaa'), res as never, () => undefined)
+      allowed.push(res)
     }
 
-    expect(next).toHaveBeenCalledTimes(3)
+    expect(allowed.every((res) => res.statusCode === 0)).toBe(true)
+    expect(allowed[0].headers['RateLimit-Policy']).toBe('3;w=60')
+    expect(allowed[0].headers['RateLimit']).toContain('limit=3')
+    expect(allowed[0].headers['RateLimit']).toContain('remaining=2')
+
+    const blocked = makeResponse()
+    await limiter(makeRequest('alias-aaa'), blocked as never, () => undefined)
+
+    expect(blocked.statusCode).toBe(429)
+    expect(blocked.body?.error).toBe('TooManyRequests')
   })
 
-  it('rejects requests over the limit with 429', () => {
-    const limiter = createRateLimiter({ windowMs: 60_000, max: 2, name: 'test-deny' })
-    const next = vi.fn()
+  it('counts each user separately', async () => {
+    const limiter = makeLimiter(1)
 
-    limiter(makeRequest(), makeResponse() as never, next)
-    limiter(makeRequest(), makeResponse() as never, next)
+    const first = makeResponse()
+    await limiter(makeRequest('alias-aaa'), first as never, () => undefined)
+    expect(first.statusCode).toBe(0)
 
-    const res = makeResponse()
-    limiter(makeRequest(), res as never, next)
+    const other = makeResponse()
+    await limiter(makeRequest('alias-bbb'), other as never, () => undefined)
+    expect(other.statusCode).toBe(0)
 
-    expect(next).toHaveBeenCalledTimes(2)
-    expect(res.statusCode).toBe(429)
-    expect(res.body?.error).toBe('TooManyRequests')
-    expect(res.headers['Retry-After']).toBeDefined()
-  })
-
-  it('reports the remaining allowance in headers', () => {
-    const limiter = createRateLimiter({ windowMs: 60_000, max: 5, name: 'test-headers' })
-
-    const res = makeResponse()
-    limiter(makeRequest(), res as never, vi.fn())
-
-    expect(res.headers['X-RateLimit-Limit']).toBe('5')
-    expect(res.headers['X-RateLimit-Remaining']).toBe('4')
-    expect(res.headers['X-RateLimit-Reset']).toBeDefined()
-  })
-
-  it('counts each caller separately', () => {
-    const limiter = createRateLimiter({ windowMs: 60_000, max: 1, name: 'test-separate' })
-    const next = vi.fn()
-
-    limiter(makeRequest('10.0.0.1'), makeResponse() as never, next)
-    limiter(makeRequest('10.0.0.2'), makeResponse() as never, next)
-
-    expect(next).toHaveBeenCalledTimes(2)
-  })
-
-  it('starts a fresh window once the old one expires', () => {
-    const limiter = createRateLimiter({ windowMs: 1, max: 1, name: 'test-window' })
-    const next = vi.fn()
-
-    limiter(makeRequest(), makeResponse() as never, next)
-    limiter(makeRequest(), makeResponse() as never, next)
-    expect(next).toHaveBeenCalledTimes(1)
-
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        limiter(makeRequest(), makeResponse() as never, next)
-        expect(next).toHaveBeenCalledTimes(2)
-        resolve(undefined)
-      }, 10)
-    })
-  })
-})
-
-describe('key generators', () => {
-  it('keys on the client IP by default', () => {
-    expect(clientKey(makeRequest('10.0.0.9') as never)).toBe('10.0.0.9')
-  })
-
-  it('keys on the authenticated alias when there is one', () => {
-    expect(userKey(makeRequest('10.0.0.9', 'abc123def456') as never)).toBe('abc123def456')
-  })
-
-  it('falls back to the IP when there is no user', () => {
-    expect(userKey(makeRequest('10.0.0.9') as never)).toBe('10.0.0.9')
+    const repeated = makeResponse()
+    await limiter(makeRequest('alias-aaa'), repeated as never, () => undefined)
+    expect(repeated.statusCode).toBe(429)
   })
 })

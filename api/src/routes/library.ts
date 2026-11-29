@@ -6,18 +6,24 @@ import {
   getSetting,
   setSetting,
 } from '../services/library.js'
-import { createRateLimiter, userKey } from '../middleware/rateLimit.js'
+import { userKey } from '../middleware/keys.js'
+import { rateLimit } from 'express-rate-limit'
 
 const router = Router()
 
 // Scanning uploads files and runs ffprobe on the server, so it gets a tight
 // budget of its own.
-const scanLimiter = createRateLimiter({
-  name: 'user-scan',
+const scanLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 30,
+  limit: 30,
   keyGenerator: userKey,
-  message: 'Scan limit reached. Please try again later.',
+  handler: (_req: Request, res: Response) => {
+    res.status(429).json({
+      error: 'TooManyRequests',
+      message: 'Scan limit reached. Please try again later.',
+      statusCode: 429,
+    })
+  },
 })
 
 router.get('/tracks', async (req: Request, res: Response) => {
