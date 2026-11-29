@@ -14,9 +14,9 @@ const router = Router()
 
 router.get('/', async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.oid!
+    const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
-    const playlists = await getAllPlaylists(userId, userAccessToken)
+    const playlists = await getAllPlaylists(alias, userAccessToken)
     res.json({ playlists })
   } catch (error) {
     console.error('Error getting playlists:', error)
@@ -30,7 +30,7 @@ router.get('/', async (req: Request, res: Response) => {
 
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.oid!
+    const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
     const { name } = req.body
 
@@ -43,7 +43,7 @@ router.post('/', async (req: Request, res: Response) => {
       return
     }
 
-    const playlist = await createPlaylist(userId, userAccessToken, name)
+    const playlist = await createPlaylist(alias, userAccessToken, name)
     res.status(201).json(playlist)
   } catch (error) {
     console.error('Error creating playlist:', error)
@@ -57,7 +57,7 @@ router.post('/', async (req: Request, res: Response) => {
 
 router.get('/:id', async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.oid!
+    const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
     const playlistId = parseInt(String(req.params.id), 10)
 
@@ -70,7 +70,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       return
     }
 
-    const playlist = await getPlaylistWithTracks(userId, userAccessToken, playlistId)
+    const playlist = await getPlaylistWithTracks(alias, userAccessToken, playlistId)
 
     if (!playlist) {
       res.status(404).json({
@@ -94,7 +94,7 @@ router.get('/:id', async (req: Request, res: Response) => {
 
 router.put('/:id', async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.oid!
+    const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
     const playlistId = parseInt(String(req.params.id), 10)
     const { name } = req.body
@@ -117,7 +117,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       return
     }
 
-    const playlist = await renamePlaylist(userId, userAccessToken, playlistId, name)
+    const playlist = await renamePlaylist(alias, userAccessToken, playlistId, name)
 
     if (!playlist) {
       res.status(404).json({
@@ -141,7 +141,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 
 router.delete('/:id', async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.oid!
+    const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
     const playlistId = parseInt(String(req.params.id), 10)
 
@@ -154,7 +154,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
       return
     }
 
-    await deletePlaylist(userId, userAccessToken, playlistId)
+    await deletePlaylist(alias, userAccessToken, playlistId)
     res.status(204).send()
   } catch (error) {
     console.error('Error deleting playlist:', error)
@@ -168,7 +168,7 @@ router.delete('/:id', async (req: Request, res: Response) => {
 
 router.post('/:id/tracks', async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.oid!
+    const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
     const playlistId = parseInt(String(req.params.id), 10)
     const { trackId } = req.body
@@ -191,7 +191,7 @@ router.post('/:id/tracks', async (req: Request, res: Response) => {
       return
     }
 
-    const playlist = await addTrackToPlaylist(userId, userAccessToken, playlistId, trackId)
+    const playlist = await addTrackToPlaylist(alias, userAccessToken, playlistId, trackId)
 
     if (!playlist) {
       res.status(404).json({
@@ -215,7 +215,7 @@ router.post('/:id/tracks', async (req: Request, res: Response) => {
 
 router.delete('/:id/tracks/:trackId', async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.oid!
+    const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
     const playlistId = parseInt(String(req.params.id), 10)
     const trackId = parseInt(String(req.params.trackId), 10)
@@ -229,7 +229,7 @@ router.delete('/:id/tracks/:trackId', async (req: Request, res: Response) => {
       return
     }
 
-    const playlist = await removeTrackFromPlaylist(userId, userAccessToken, playlistId, trackId)
+    const playlist = await removeTrackFromPlaylist(alias, userAccessToken, playlistId, trackId)
 
     if (!playlist) {
       res.status(404).json({
@@ -253,7 +253,7 @@ router.delete('/:id/tracks/:trackId', async (req: Request, res: Response) => {
 
 router.put('/:id/tracks', async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.oid!
+    const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
     const playlistId = parseInt(String(req.params.id), 10)
     const { trackIds } = req.body
@@ -276,7 +276,7 @@ router.put('/:id/tracks', async (req: Request, res: Response) => {
       return
     }
 
-    const playlist = await reorderPlaylistTracks(userId, userAccessToken, playlistId, trackIds)
+    const playlist = await reorderPlaylistTracks(alias, userAccessToken, playlistId, trackIds)
 
     if (!playlist) {
       res.status(404).json({

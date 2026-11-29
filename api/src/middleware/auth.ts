@@ -2,18 +2,30 @@ import { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
 import jwksClient from 'jwks-rsa'
 import { config } from '../config/index.js'
+import { deriveUserAlias } from '../services/identity.js'
 
 interface AzureADTokenPayload {
   oid?: string
-  sub: string
+  sub?: string
   upn?: string
   email?: string
   name?: string
   appid?: string
+  idtyp?: string
   azp?: string
 }
 
-interface RequestUser extends AzureADTokenPayload {
+/**
+ * The identity attached to an authenticated request.
+ *
+ * Note the absence of `oid`/`sub`: the raw Entra object id never leaves the
+ * API process. `alias` is the opaque, stable per-user handle used for storage
+ * and returned to clients.
+ */
+interface RequestUser {
+  alias: string
+  name?: string
+  email?: string
   accessToken: string
 }
 
@@ -42,27 +54,23 @@ function getSigningKey(header: jwt.JwtHeader, callback: jwt.SigningKeyCallback):
   })
 }
 
+function unauthorized(res: Response, message: string): void {
+  res.status(401).json({
+    error: 'Unauthorized',
+    message,
+    statusCode: 401,
+  })
+}
+
 export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization
-  console.log('Auth middleware:', { path: req.path, hasAuth: !!authHeader })
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({
-      error: 'Unauthorized',
-      message: 'Missing or invalid authorization header',
-      statusCode: 401,
-    })
+    unauthorized(res, 'Missing or invalid authorization header')
     return
   }
 
   const token = authHeader.substring(7)
-  console.log('Token starts with:', token.substring(0, 50) + '...')
-
-  const decodedToken = jwt.decode(token, { complete: true }) as { header: object; payload: { iss?: string; aud?: string } } | null
-  console.log('Token header:', JSON.stringify(decodedToken?.header))
-  console.log('Token payload iss:', decodedToken?.payload?.iss)
-  console.log('Token payload aud:', decodedToken?.payload?.aud)
-  console.log('Expected audience:', config.auth.audience, 'issuer:', config.auth.issuer)
 
   const validIssuers: [string, ...string[]] = [
     config.auth.issuer,
@@ -80,38 +88,42 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
     (err: Error | null, decoded: unknown) => {
       if (err) {
         console.error('JWT validation error:', err.message)
-        console.error('JWT validation error details:', err.name)
-        res.status(401).json({
-          error: 'Unauthorized',
-          message: 'Invalid or expired token: ' + err.message,
-          statusCode: 401,
-        })
+        unauthorized(res, 'Invalid or expired token')
         return
       }
 
       const payload = decoded as AzureADTokenPayload
 
-      if (payload.appid) {
-        req.user = {
-          oid: payload.appid,
-          sub: payload.sub,
-          upn: payload.appid,
-          email: payload.appid,
-          name: `App:${payload.appid}`,
-          accessToken: token,
-        }
-      } else {
-        req.user = {
-          oid: payload.oid || payload.sub,
-          sub: payload.sub,
-          upn: payload.upn,
-          email: payload.email,
-          name: payload.name,
-          accessToken: token,
-        }
+      // App identities (device code / client credentials) are not users. They
+      // would share a single storage namespace, so they are rejected outright.
+      if (payload.appid || payload.idtyp === 'app') {
+        unauthorized(res, 'Application tokens are not accepted; sign in as a user')
+        return
       }
 
-      console.log('Auth successful for user:', req.user.oid)
+      const oid = payload.oid || payload.sub
+      if (!oid) {
+        unauthorized(res, 'Token does not identify a user')
+        return
+      }
+
+      try {
+        req.user = {
+          alias: deriveUserAlias(oid),
+          name: payload.name,
+          email: payload.email || payload.upn,
+          accessToken: token,
+        }
+      } catch (aliasError) {
+        console.error('Could not derive user alias:', (aliasError as Error).message)
+        res.status(500).json({
+          error: 'InternalServerError',
+          message: 'Could not derive user identity',
+          statusCode: 500,
+        })
+        return
+      }
+
       next()
     }
   )

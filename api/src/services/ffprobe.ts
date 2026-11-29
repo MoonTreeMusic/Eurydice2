@@ -1,4 +1,11 @@
 import ffmpeg from 'fluent-ffmpeg'
+import { config } from '../config/index.js'
+
+// An explicit FFPROBE_PATH overrides PATH lookup; otherwise leave fluent-ffmpeg
+// to resolve "ffprobe" from PATH as it normally would.
+if (config.ffprobe.path.includes('/') || config.ffprobe.path.includes('\\')) {
+  ffmpeg.setFfprobePath(config.ffprobe.path)
+}
 
 export interface FfprobeMetadata {
   title: string

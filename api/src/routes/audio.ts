@@ -6,7 +6,7 @@ const router = Router()
 
 router.get('/:trackId/url', async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.oid!
+    const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
     const trackId = parseInt(String(req.params.trackId), 10)
 
@@ -19,7 +19,7 @@ router.get('/:trackId/url', async (req: Request, res: Response) => {
       return
     }
 
-    const track = await getTrackById(userId, userAccessToken, trackId)
+    const track = await getTrackById(alias, userAccessToken, trackId)
 
     if (!track) {
       res.status(404).json({
@@ -31,7 +31,7 @@ router.get('/:trackId/url', async (req: Request, res: Response) => {
     }
 
     const expiresInSeconds = 3600
-    const { url, expiresAt } = await getSignedTrackUrl(userId, track.path, userAccessToken, expiresInSeconds)
+    const { url, expiresAt } = await getSignedTrackUrl(alias, track.path, userAccessToken, expiresInSeconds)
 
     res.json({ url, expiresAt })
   } catch (error) {

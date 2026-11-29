@@ -1,122 +1,183 @@
 class EurydiceApiClient {
   constructor() {
     this.accessToken = null
+    this.account = null
     this.apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-    this.useCertAuth = false
-    const clientId = import.meta.env.VITE_AZURE_CLIENT_ID
-    const tenantId = import.meta.env.VITE_AZURE_TENANT_ID
-    const audience = import.meta.env.VITE_AZURE_API_AUDIENCE
-    console.log('EurydiceApiClient initialized, config:', {
-      clientId,
-      clientIdLength: clientId ? clientId.length : 0,
-      tenantId,
-      tenantIdLength: tenantId ? tenantId.length : 0,
-      audience,
-      audienceLength: audience ? audience.length : 0,
-      apiBaseUrl: this.apiBaseUrl,
-    })
+    this.msalInstance = null
+    this.msalReady = null
+  }
+
+  get clientId() {
+    return import.meta.env.VITE_AZURE_CLIENT_ID || ''
+  }
+
+  get tenantId() {
+    return import.meta.env.VITE_AZURE_TENANT_ID || ''
+  }
+
+  // The API validates `aud` against AZURE_API_AUDIENCE (api://<client-id>), so
+  // the scope has to carry that same resource URI. Requesting a bare
+  // "<client-id>/.default" produces a token the API rejects.
+  get apiScope() {
+    return import.meta.env.VITE_AZURE_API_AUDIENCE || `api://${this.clientId}`
+  }
+
+  get redirectUri() {
+    return import.meta.env.VITE_AZURE_REDIRECT_URI || 'http://localhost:5173'
+  }
+
+  async getMsal() {
+    if (!this.msalReady) {
+      this.msalReady = (async () => {
+        const { PublicClientApplication } = await import('@azure/msal-browser')
+        const instance = new PublicClientApplication({
+          auth: {
+            clientId: this.clientId,
+            authority: `https://login.microsoftonline.com/${this.tenantId}/v2.0`,
+            redirectUri: this.redirectUri,
+          },
+          cache: {
+            cacheLocation: 'sessionStorage',
+          },
+        })
+        await instance.initialize()
+        this.msalInstance = instance
+        return instance
+      })()
+    }
+    return this.msalReady
   }
 
   async initialize() {
-    const clientId = import.meta.env.VITE_AZURE_CLIENT_ID
-    const tenantId = import.meta.env.VITE_AZURE_TENANT_ID
-
-    if (!clientId || !tenantId) {
+    if (!this.clientId || !this.tenantId) {
       console.error('[ApiClient] ERROR: Missing required Azure configuration.')
-      console.error('[ApiClient] Ensure VITE_AZURE_CLIENT_ID and VITE_AZURE_TENANT_ID are set in src/renderer/.env')
+      console.error('[ApiClient] Ensure VITE_AZURE_CLIENT_ID and VITE_AZURE_TENANT_ID are set in .env')
       throw new Error('Missing Azure configuration. See console for details.')
     }
 
-    if (window.electronAPI?.isCertAuthAvailable) {
-      this.useCertAuth = await window.electronAPI.isCertAuthAvailable()
-      console.log('Cert auth available:', this.useCertAuth)
+    const msal = await this.getMsal()
+    const accounts = msal.getAllAccounts()
+
+    if (accounts.length > 0) {
+      msal.setActiveAccount(accounts[0])
+      this.account = accounts[0]
+      // Restore the session without prompting. A failure here just means the
+      // user has to sign in again.
+      await this.acquireToken()
     }
   }
 
   async login() {
-    if (this.useCertAuth) {
-      console.log('Using certificate auth')
-      return await this.acquireToken()
-    }
-
-    console.log('Using MSAL popup auth')
-    const MSAL_CONFIG = {
-      auth: {
-        clientId: import.meta.env.VITE_AZURE_CLIENT_ID || '',
-        authority: `https://login.microsoftonline.com/${import.meta.env.VITE_AZURE_TENANT_ID}/v2.0`,
-        redirectUri: 'http://localhost:5173',
-      },
-    }
-
-    const { PublicClientApplication } = await import('@azure/msal-browser')
-    const msalInstance = new PublicClientApplication(MSAL_CONFIG)
-    await msalInstance.initialize()
-
-    const accounts = msalInstance.getAllAccounts()
-    if (accounts.length > 0) {
-      msalInstance.setActiveAccount(accounts[0])
-    }
-
-    const clientId = import.meta.env.VITE_AZURE_CLIENT_ID
-    const apiScope = `${clientId}/.default`
-    const loginRequest = { scopes: [apiScope] }
+    const msal = await this.getMsal()
 
     try {
-      const result = await msalInstance.loginPopup(loginRequest)
+      const result = await msal.loginPopup({
+        scopes: [this.apiScope],
+        prompt: 'select_account',
+      })
       this.account = result.account
-      const tokenResult = await this._acquireTokenMsal(msalInstance)
-      return tokenResult
+      msal.setActiveAccount(result.account)
+
+      if (result.accessToken) {
+        this.accessToken = result.accessToken
+        return true
+      }
+
+      return await this.acquireToken()
     } catch (error) {
       console.error('Login failed:', error)
       return false
     }
   }
 
-  async _acquireTokenMsal(msalInstance) {
-    const clientId = import.meta.env.VITE_AZURE_CLIENT_ID
-    const apiScope = `${clientId}/.default`
-    const tokenRequest = { scopes: [apiScope] }
+  /**
+   * Acquires an access token, silently when possible and interactively when
+   * interaction is required. This is the path used both for initial sign-in
+   * and for recovering from a 401.
+   */
+  async acquireToken() {
+    const msal = await this.getMsal()
+    const account = this.account || msal.getAllAccounts()[0] || null
+
+    if (account) {
+      msal.setActiveAccount(account)
+    }
 
     try {
-      const result = await msalInstance.acquireTokenSilent({
-        ...tokenRequest,
-        account: msalInstance.getAllAccounts()[0],
+      const result = await msal.acquireTokenSilent({
+        scopes: [this.apiScope],
+        account: account ?? undefined,
       })
       this.accessToken = result.accessToken
+      this.account = result.account ?? account
       return true
     } catch (error) {
-      if (error.name === 'InteractionRequiredAuthError') {
-        const result = await msalInstance.acquireTokenPopup(tokenRequest)
-        this.accessToken = result.accessToken
-        return true
+      const needsInteraction =
+        error?.name === 'InteractionRequiredAuthError' ||
+        error?.name === 'no_account_error' ||
+        error?.errorCode === 'no_tokens_found'
+
+      if (!needsInteraction) {
+        console.error('Token acquisition failed:', error)
+        return false
       }
-      console.error('Token acquisition failed:', error)
-      return false
+
+      try {
+        const result = await msal.acquireTokenPopup({
+          scopes: [this.apiScope],
+          account: account ?? undefined,
+        })
+        this.accessToken = result.accessToken
+        this.account = result.account ?? account
+        return true
+      } catch (popupError) {
+        console.error('Interactive token acquisition failed:', popupError)
+        return false
+      }
     }
   }
 
-  async acquireToken() {
-    if (this.useCertAuth) {
-      console.log('Acquiring token via certificate auth')
-      if (window.electronAPI?.getToken) {
-        const token = await window.electronAPI.getToken()
-        if (token) {
-          this.accessToken = token
-          return true
-        }
+  async logout() {
+    const msal = this.msalInstance
+    this.accessToken = null
+    this.account = null
+
+    if (!msal) return
+
+    const account = msal.getAllAccounts()[0]
+    msal.setActiveAccount(null)
+
+    if (account) {
+      try {
+        await msal.clearCache({ account })
+      } catch (error) {
+        console.error('Failed to clear token cache:', error)
       }
-      console.error('Failed to get token from main process')
-      return false
     }
-    return false
   }
 
   async ensureAuthenticated() {
     if (!this.accessToken) {
-      console.log('No access token, attempting to acquire...')
       return await this.acquireToken()
     }
     return true
+  }
+
+  async request(url, options, accessToken) {
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+      ...options.headers,
+    }
+
+    try {
+      return await fetch(url, { ...options, headers })
+    } catch (error) {
+      throw new Error(
+        `Network error contacting ${url}: ${error.message}. ` +
+          'Is the API server running? (cd api; npm run dev)'
+      )
+    }
   }
 
   async fetch(endpoint, options = {}) {
@@ -125,32 +186,43 @@ class EurydiceApiClient {
       throw new Error('Authentication failed')
     }
 
-    const headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${this.accessToken}`,
-      ...options.headers,
-    }
+    const url = `${this.apiBaseUrl}${endpoint}`
+    console.log(`Fetching: ${url}`)
 
-    console.log(`Fetching: ${this.apiBaseUrl}${endpoint}`)
-
-    const response = await fetch(`${this.apiBaseUrl}${endpoint}`, {
-      ...options,
-      headers,
-    })
+    let response = await this.request(url, options, this.accessToken)
 
     if (response.status === 401) {
-      console.log('Got 401, token might be expired, clearing...')
+      // The token may simply have expired - get a new one and retry once.
+      console.log('Got 401, refreshing token and retrying...')
+      this.accessToken = null
+      const refreshed = await this.acquireToken()
+      if (refreshed) {
+        response = await this.request(url, options, this.accessToken)
+      }
+    }
+
+    if (response.status === 401) {
       this.accessToken = null
       throw new Error('Token expired or invalid')
     }
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ message: response.statusText }))
-      throw new Error(error.message || `API error: ${response.status}`)
+      const body = await response.text().catch(() => '')
+      let message = ''
+      try {
+        message = JSON.parse(body).message || ''
+      } catch {
+        message = body.slice(0, 200)
+      }
+      throw new Error(message || `API error: ${response.status}`)
     }
 
     if (response.status === 204) return null
     return response.json()
+  }
+
+  async getMe() {
+    return this.fetch('/api/me')
   }
 
   async getTracks() {

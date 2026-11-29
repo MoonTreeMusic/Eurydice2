@@ -3,11 +3,18 @@
 ## Project Structure
 - **Electron + React** desktop music player
 - **Frontend**: `src/renderer/` (Vite + React)
-- **Electron main**: `src/main/` (preload.js, main.js, library.js, certAuth.js)
+- **Electron main**: `src/main/main.js` (window only — the renderer talks to the API over HTTP)
 - **API server**: `api/` (Express + TypeScript)
 - **Shared types**: `shared/types.ts`
+- **Architecture**: see `DESIGN.md` (canonical — `DesignDoc.md` was removed)
 
 ## Running the App
+```powershell
+# Both at once (Electron app + API server)
+npm run dev:all
+```
+
+Or in two terminals:
 ```powershell
 # Terminal 1: API server (required for scan functionality)
 cd api; npm run dev
@@ -18,26 +25,47 @@ npm run dev
 
 ## Key Build Commands
 ```powershell
-npm run dev        # Electron app (Vite)
+npm run dev:all    # Electron app (Vite) + API server (tsx watch) together
+npm run dev        # Electron app (Vite) only
 cd api; npm run build  # API server (TypeScript)
 npm run build      # Full Electron build
+cd api; npm run lint   # ESLint
+cd api; npm run test   # Vitest
 ```
 
 ## Environment Files
-- **Root `.env`**: Frontend config (`VITE_AZURE_*`, `VITE_API_BASE_URL`)
-- **`api/.env`**: Backend config (`AZURE_*`, `FFPROBE_PATH`)
-- Both must exist and be properly configured
+- **Root `.env`**: Frontend config (`VITE_AZURE_*`, `VITE_API_BASE_URL`, `VITE_AZURE_REDIRECT_URI`)
+- **`api/.env`**: Backend config (`AZURE_*`, `FFPROBE_PATH`, `CORS_ORIGINS`, `MAX_REQUEST_BODY_SIZE`)
+- Both must exist and be properly configured. Both are gitignored — only `.env.example` files are tracked.
 
-## Azure Storage (OBO Flow)
-- Uses **OnBehalfOfCredential** - user's JWT token is exchanged for storage access
-- Container naming: `user-{userId}` (Azure storage containers can't have `/`)
-- App Registration needs **Azure Storage permission**: API permissions → Add → Azure Storage → Delegated → user_impersonation
-- Storage account must have public access disabled (correct for OBO)
+### Backend environment variables
+| Variable | Purpose |
+|---|---|
+| `AZURE_ALIAS_PEPPER` | HMAC key for mapping an Entra oid to an opaque alias. **Must be identical across environments serving the same users, and must not be derived from the storage account key.** |
+| `AZURE_MI_CLIENT_ID` | Client id of the user-assigned managed identity. Enables blob data operations via Entra RBAC. |
+| `AZURE_STORAGE_ACCOUNT_KEY` | Used **only** to sign SAS URLs (see "Storage" below). |
+| `AZURE_API_AUDIENCE` | Must be `api://<client-id>`; clients request this exact scope. |
+| `AZURE_API_ISSUER` | `https://login.microsoftonline.com/{tenant}/v2.0`. The literal placeholder `your_tenant` silently rejects every token. |
+| `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. |
+| `MAX_REQUEST_BODY_SIZE` | Defaults to `32mb` (the App Service cap). Raise locally while the scan endpoint still sends base64 payloads. |
 
-## Auth Token Validation
-- MSAL returns tokens with `https://sts.windows.net/{tenant}/` issuer (v1.0)
-- API validates against `https://login.microsoftonline.com/{tenant}/v2.0` (v2.0)
-- Auth middleware accepts both issuers
+## Authentication
+- **User sign-in only** — MSAL in the renderer (system browser popup). The device-code path and `src/main/certAuth.js` were removed.
+- The client requests the scope **`api://<client-id>/.default`** (i.e. `VITE_AZURE_API_AUDIENCE`). A bare `<client-id>/.default` produces a token the API rejects.
+- The API **rejects application tokens** (`appid` present or `idtyp === 'app'`) — they would share one storage namespace.
+- The API accepts both the v2.0 and v1.0 (`sts.windows.net/{tenant}/`) issuers.
+- `GET /api/me` returns `{ alias, name, email }`.
+
+## Identifier policy
+- The Entra `oid` **never leaves the API process**. Containers are named `user-{alias}`, where `alias = base32(HMAC-SHA256(pepper, oid)).slice(0,12)`.
+- Track and playlist ids are ULIDs (`t_…`, `p_…`) — opaque, sortable, never rendered in the UI.
+- Regression test: `api/src/middleware/auth.test.ts` and `api/src/services/identity.test.ts`.
+
+## Azure Storage
+- One container per user: `user-{alias}` (created on demand by the managed identity).
+- Blob data operations use the **managed identity** when `AZURE_MI_CLIENT_ID` is set, otherwise the storage account key.
+- The storage account key is used **only to sign SAS URLs** for playback and direct-to-blob upload. `DESIGN.md` §7 tracks the planned keyless replacement (self-signed API URLs) — the account key is explicitly interim.
+- Storage account must have public access disabled.
 
 ## ffprobe for Music Metadata
 ```powershell
@@ -56,9 +84,43 @@ FFPROBE_PATH=C:\path\to\ffprobe.exe
 ## Common Errors
 | Error | Solution |
 |-------|----------|
-| `jwt issuer invalid` | Token uses v1.0 issuer - auth middleware now accepts both |
+| `jwt issuer invalid` | Token uses v1.0 issuer - auth middleware accepts both |
+| `jwt audience invalid` | Client requested the wrong scope - use `api://<client-id>/.default` |
+| `Application tokens are not accepted` | The client signed in with device code instead of a user - use MSAL user login |
+| `AZURE_ALIAS_PEPPER is not configured` | Set the pepper (Key Vault secret `EurydiceAliasPepper`) in `api/.env` |
+| `Signing playback URLs requires AZURE_STORAGE_ACCOUNT_KEY` | The account key is only needed for SAS; see `DESIGN.md` §7 |
 | `Public access not permitted` | Remove `access: 'container'` when creating containers |
-| `Invalid URI` | Container name contained `/` - now using `user-{userId}` format |
 | `BlobNotFound` | Check `error.code === 'BlobNotFound'`, not message |
 | `Cannot find ffprobe` | Set `FFPROBE_PATH` in `api/.env` |
+| Scan returns 0 tracks | ffprobe is missing on the server - check `services/library.ts` swallows the error |
 | API config empty | API server needs `import 'dotenv/config'` at top of index.ts |
+
+## Production Deployment (Azure App Service)
+
+### Key Vault
+The storage account key and the alias pepper live in Key Vault and are referenced from App Service app settings:
+```powershell
+# Grant the App Service's user-assigned identity read access (data plane)
+az role assignment create --role "Key Vault Secrets User" --assignee <mi-principal-id> `
+  --scope /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>
+
+# Point App Service at the identity and the secrets
+az webapp config appsettings set -g <rg> -n <app> --settings `
+  KEYVAULTREFERENCEIDENTITY=<mi-client-id> `
+  AZURE_STORAGE_ACCOUNT_KEY="@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceStorageAccountKey)" `
+  AZURE_ALIAS_PEPPER="@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceAliasPepper)" `
+  AZURE_MI_CLIENT_ID=<mi-client-id>
+```
+
+### Storage RBAC
+The app's managed identity needs **Storage Blob Data Owner** (Data Contributor cannot create containers):
+```powershell
+az role assignment create --role "Storage Blob Data Owner" --assignee <mi-principal-id> `
+  --scope /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Storage/storageAccounts/<account>
+```
+
+### Deploy API
+```powershell
+cd api
+az webapp up --name eurydice-api --resource-group your-rg --zip-deploy
+```

@@ -15,14 +15,6 @@ export default defineConfig({
           },
         },
       },
-      {
-        entry: 'src/main/preload.js',
-        vite: {
-          build: {
-            outDir: 'dist-electron',
-          },
-        },
-      },
     ]),
     renderer(),
   ],
