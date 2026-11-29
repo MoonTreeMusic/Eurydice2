@@ -6,8 +6,19 @@ import {
   getSetting,
   setSetting,
 } from '../services/library.js'
+import { createRateLimiter, userKey } from '../middleware/rateLimit.js'
 
 const router = Router()
+
+// Scanning uploads files and runs ffprobe on the server, so it gets a tight
+// budget of its own.
+const scanLimiter = createRateLimiter({
+  name: 'user-scan',
+  windowMs: 60 * 60 * 1000,
+  max: 30,
+  keyGenerator: userKey,
+  message: 'Scan limit reached. Please try again later.',
+})
 
 router.get('/tracks', async (req: Request, res: Response) => {
   try {
@@ -25,7 +36,7 @@ router.get('/tracks', async (req: Request, res: Response) => {
   }
 })
 
-router.post('/scan', async (req: Request, res: Response) => {
+router.post('/scan', scanLimiter, async (req: Request, res: Response) => {
   try {
     const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken

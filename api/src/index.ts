@@ -5,6 +5,7 @@ import helmet from 'helmet'
 import morgan from 'morgan'
 import { config, validateConfig } from './config/index.js'
 import { authMiddleware } from './middleware/auth.js'
+import { createRateLimiter, clientKey, userKey } from './middleware/rateLimit.js'
 import libraryRoutes from './routes/library.js'
 import playlistRoutes from './routes/playlists.js'
 import audioRoutes from './routes/audio.js'
@@ -38,7 +39,52 @@ app.use(
   })
 )
 app.use(morgan('combined'))
+
+// Behind App Service the client IP arrives in a forwarded header.
+app.set('trust proxy', 1)
+
+// Unauthenticated flood protection, keyed on the caller's IP. This runs before
+// the body parser so a flood of large payloads is rejected without being read.
+const ipLimiter = createRateLimiter({
+  name: 'ip',
+  windowMs: 5 * 60 * 1000,
+  max: 600,
+  keyGenerator: clientKey,
+  message: 'Too many requests from this address. Please try again shortly.',
+})
+app.use(ipLimiter)
+
 app.use(express.json({ limit: config.maxRequestBodySize }))
+
+// Per-user limits, applied after authentication so they can key on the alias.
+// The audio route mints a signed URL per track and the client asks for a whole
+// queue at once, so it gets a much larger allowance than the read routes.
+const libraryLimiter = createRateLimiter({
+  name: 'user-library',
+  windowMs: 60 * 1000,
+  max: 300,
+  keyGenerator: userKey,
+  message: 'Too many library requests. Please slow down.',
+})
+
+const playlistLimiter = createRateLimiter({
+  name: 'user-playlists',
+  windowMs: 60 * 1000,
+  max: 300,
+  keyGenerator: userKey,
+  message: 'Too many playlist requests. Please slow down.',
+})
+
+const audioLimiter = createRateLimiter({
+  name: 'user-audio',
+  windowMs: 60 * 1000,
+  max: 6000,
+  keyGenerator: userKey,
+  message: 'Too many playback URL requests. Please slow down.',
+})
+
+// Scanning uploads files and runs ffprobe on the server, so it gets a tight
+// budget of its own (applied to the scan route only).
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', env: config.env })
@@ -54,9 +100,9 @@ app.get('/api/me', authMiddleware, (req, res) => {
   })
 })
 
-app.use('/api/library', authMiddleware, libraryRoutes)
-app.use('/api/playlists', authMiddleware, playlistRoutes)
-app.use('/api/audio', authMiddleware, audioRoutes)
+app.use('/api/library', authMiddleware, libraryLimiter, libraryRoutes)
+app.use('/api/playlists', authMiddleware, playlistLimiter, playlistRoutes)
+app.use('/api/audio', authMiddleware, audioLimiter, audioRoutes)
 
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Unhandled error:', err)

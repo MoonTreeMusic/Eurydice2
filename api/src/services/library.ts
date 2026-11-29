@@ -1,6 +1,7 @@
 import type { Track, Playlist, PlaylistWithTracks } from '../types.js'
 import { getLibrary, saveLibrary, uploadTrackFile, deleteTrackFile } from './blobStorage.js'
 import { ffprobePromisified } from './ffprobe.js'
+import { sanitizeFilename } from './filenames.js'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
@@ -33,7 +34,11 @@ export async function scanFolder(
   const tempDir = os.tmpdir()
 
   for (let i = 0; i < files.length; i++) {
-    const { filename, data } = files[i]
+    const { data } = files[i]
+    // The filename comes from the client and is untrusted: it may contain
+    // directory separators, control characters or be long enough to break the
+    // path. It is sanitized before it is used in a path or written to a log.
+    const filename = sanitizeFilename(files[i].filename)
 
     try {
       const tempFilePath = path.join(tempDir, `eurydice_${Date.now()}_${filename}`)
@@ -66,7 +71,7 @@ export async function scanFolder(
 
       fs.unlinkSync(tempFilePath)
     } catch (error) {
-      console.error(`Error processing ${filename}:`, error)
+      console.error('Error processing file:', filename, error)
     }
 
     onProgress?.(i + 1, files.length)

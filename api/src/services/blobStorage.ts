@@ -8,6 +8,7 @@ import {
 import type { TokenCredential } from '@azure/core-auth'
 import { OnBehalfOfCredential, ManagedIdentityCredential } from '@azure/identity'
 import { config } from '../config/index.js'
+import { sanitizeFilename } from './filenames.js'
 import type { Library } from '../types.js'
 
 function getBlobServiceUrl(): string {
@@ -133,7 +134,9 @@ export async function uploadTrackFile(
   userAccessToken: string
 ): Promise<string> {
   const containerClient = await ensureUserContainer(alias, userAccessToken)
-  const blobPath = `tracks/${trackId}_${filename}`
+  // Sanitize again at the boundary so no caller can write a blob outside the
+  // expected prefix.
+  const blobPath = `tracks/${trackId}_${sanitizeFilename(filename)}`
   const blobClient = containerClient.getBlockBlobClient(blobPath)
 
   await blobClient.upload(data, data.length)
