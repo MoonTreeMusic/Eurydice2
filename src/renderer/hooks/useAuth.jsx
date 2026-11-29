@@ -7,7 +7,6 @@ export function AuthProvider({ children }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [account, setAccount] = useState(null)
-  const [isCertAuth, setIsCertAuth] = useState(false)
   const [initError, setInitError] = useState(null)
 
   useEffect(() => {
@@ -15,16 +14,11 @@ export function AuthProvider({ children }) {
       try {
         await apiClient.initialize()
         const acc = apiClient.getAccount()
-        const isCert = apiClient.useCertAuth
-        setIsCertAuth(isCert)
 
-        if (isCert) {
-          setIsAuthenticated(apiClient.isAuthenticated())
-          setAccount({ name: 'App Identity (Cert Auth)', username: 'cert-auth' })
-        } else if (acc) {
+        if (acc) {
           setAccount(acc)
-          setIsAuthenticated(true)
         }
+        setIsAuthenticated(apiClient.isAuthenticated())
       } catch (error) {
         console.error('[Auth] Initialization failed:', error.message || error)
         setInitError(error.message || 'Authentication initialization failed. Check console for details.')
@@ -52,13 +46,14 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    await apiClient.logout()
     setAccount(null)
     setIsAuthenticated(false)
   }, [])
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, isLoading, account, login, logout, isCertAuth, initError }}>
+    <AuthContext.Provider value={{ isAuthenticated, isLoading, account, login, logout, initError }}>
       {children}
     </AuthContext.Provider>
   )

@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@azure/core-auth": "^1.10.1",
     "@azure/identity": "^4.5.0",
     "@azure/storage-blob": "^12.25.0",
     "cors": "^2.8.5",

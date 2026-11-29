@@ -5,10 +5,10 @@
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",
+    "dev:all": "concurrently \"npm run dev\" \"npm --prefix api run dev\"",
     "build": "vite build && tsc --noEmit false --outDir dist-electron src/main/main.js",
     "start": "vite",
     "test": "vitest run",
-    "clear-library": "node scripts/clear-library.js",
     "fix-electron": "node scripts/fix-electron.js",
     "postinstall": "node scripts/fix-electron.js"
   },
