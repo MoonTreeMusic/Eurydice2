@@ -132,7 +132,13 @@ async function start(): Promise<void> {
   try {
     await hydrateSecrets()
   } catch (error) {
-    console.error('[Config] Could not resolve secrets:', (error as Error).message)
+    // The SDK error message can echo the secret reference, so only the
+    // symbolic code is logged.
+    const failure = error as { name?: string; code?: string }
+    console.error(
+      '[Config] Could not resolve secrets from Key Vault:',
+      failure.code || failure.name || 'unknown error'
+    )
     process.exit(1)
   }
 
