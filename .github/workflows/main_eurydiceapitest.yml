@@ -35,11 +35,26 @@ jobs:
       - name: npm build
         run: npm run build
 
+      # The web app runs `npm start` straight from the deployed folder, so the
+      # artifact has to carry its own dependencies: App Service does not run a
+      # build for a zip deployment, and without node_modules the app cannot
+      # even resolve express.
+      - name: Assemble deployment artifact
+        run: |
+          set -e
+          rm -rf /tmp/deploy
+          mkdir -p /tmp/deploy
+          cp package.json package-lock.json /tmp/deploy/
+          cp -r dist /tmp/deploy/dist
+          npm ci --omit=dev --prefix /tmp/deploy
+          cd /tmp/deploy
+          zip -r /tmp/api-deploy.zip .
+
       - name: Upload artifact for deployment job
         uses: actions/upload-artifact@v4
         with:
           name: node-app
-          path: api/dist
+          path: api-deploy.zip
 
   deploy:
     runs-on: ubuntu-latest
@@ -53,7 +68,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: node-app
-          path: api/dist
+          path: api
 
       - name: Login to Azure
         uses: azure/login@v2
@@ -67,4 +82,4 @@ jobs:
         with:
           app-name: 'EurydiceApiTest'
           slot-name: 'Production'
-          package: api/dist
+          package: api/api-deploy.zip

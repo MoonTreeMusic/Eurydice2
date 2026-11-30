@@ -6,31 +6,13 @@ import morgan from 'morgan'
 import { config, validateConfig } from './config/index.js'
 import { authMiddleware } from './middleware/auth.js'
 import { userKey } from './middleware/keys.js'
+import { hydrateSecrets } from './services/secrets.js'
 import { rateLimit } from 'express-rate-limit'
 import libraryRoutes from './routes/library.js'
 import playlistRoutes from './routes/playlists.js'
 import audioRoutes from './routes/audio.js'
 
 const app = express()
-
-const configProblems = validateConfig()
-if (configProblems.length > 0) {
-  console.error('[Config] Invalid configuration:')
-  for (const problem of configProblems) {
-    console.error(`  - ${problem}`)
-  }
-  process.exit(1)
-}
-
-console.log('[Config] Azure auth config:', {
-  tenantId: config.auth.tenantId ? '(set)' : '(MISSING)',
-  clientId: config.auth.clientId ? '(set)' : '(MISSING)',
-  audience: config.auth.audience,
-  issuer: config.auth.issuer,
-  aliasPepper: config.auth.aliasPepper ? '(set)' : '(MISSING)',
-  managedIdentity: config.azure.managedIdentityClientId ? '(set)' : '(none)',
-  storageAccountKey: config.azure.storageAccountKey ? '(set)' : '(none)',
-})
 
 app.use(helmet())
 app.use(
@@ -144,8 +126,40 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   })
 })
 
-app.listen(config.port, () => {
-  console.log(`Eurydice API running on port ${config.port} (${config.env})`)
-})
+async function start(): Promise<void> {
+  // Key Vault references in the app settings are resolved here rather than by
+  // App Service, which passes them through unchanged on this app.
+  try {
+    await hydrateSecrets()
+  } catch (error) {
+    console.error('[Config] Could not resolve secrets:', (error as Error).message)
+    process.exit(1)
+  }
+
+  const configProblems = validateConfig()
+  if (configProblems.length > 0) {
+    console.error('[Config] Invalid configuration:')
+    for (const problem of configProblems) {
+      console.error(`  - ${problem}`)
+    }
+    process.exit(1)
+  }
+
+  console.log('[Config] Azure auth config:', {
+    tenantId: config.auth.tenantId ? '(set)' : '(MISSING)',
+    clientId: config.auth.clientId ? '(set)' : '(MISSING)',
+    audience: config.auth.audience,
+    issuer: config.auth.issuer,
+    aliasPepper: config.auth.aliasPepper ? '(set)' : '(MISSING)',
+    managedIdentity: config.azure.managedIdentityClientId ? '(set)' : '(none)',
+    storageAccountKey: config.azure.storageAccountKey ? '(set)' : '(none)',
+  })
+
+  app.listen(config.port, () => {
+    console.log(`Eurydice API running on port ${config.port} (${config.env})`)
+  })
+}
+
+void start()
 
 export default app
