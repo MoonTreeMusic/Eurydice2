@@ -97,11 +97,26 @@ FFPROBE_PATH=C:\path\to\ffprobe.exe
 
 ## Production Deployment (Azure App Service)
 
+### Deployment artifact
+The web app runs `npm start` straight from the deployed folder, and App Service does **not** run a build for a zip deployment. The artifact must therefore carry its own dependencies:
+```
+package.json + package-lock.json + dist/ + node_modules/   (production dependencies only)
+```
+Build it with `npm ci --omit=dev --prefix <staging>` and zip it with forward slashes. Leave `SCM_DO_BUILD_DURING_DEPLOYMENT` unset — the Oryx build runs `npm run build`, which fails without the TypeScript sources, and it reinstalls the dev dependencies on every deploy.
+
+### Secrets
+App Service does not resolve Key Vault references on these apps — the reference string reaches the container unchanged. The API resolves them itself at startup with its managed identity (`api/src/services/secrets.ts`), so the app setting keeps the reference form:
+```
+AZURE_ALIAS_PEPPER=@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceAliasPepper)
+AZURE_STORAGE_ACCOUNT_KEY=@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceStorageAccountKey)
+```
+An unresolved reference stops the app with an explicit reason instead of starting with the wrong value.
+
 ### Key Vault
 The storage account key and the alias pepper live in Key Vault and are referenced from App Service app settings:
 ```powershell
 # Grant the App Service's user-assigned identity read access (data plane)
-az role assignment create --role "Key Vault Secrets User" --assignee <mi-principal-id> `
+az role assignment create --role "Key Vault Secrets User" --assignee <mi-object-id> `
   --scope /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>
 
 # Point App Service at the identity and the secrets
@@ -115,7 +130,7 @@ az webapp config appsettings set -g <rg> -n <app> --settings `
 ### Storage RBAC
 The app's managed identity needs **Storage Blob Data Owner** (Data Contributor cannot create containers):
 ```powershell
-az role assignment create --role "Storage Blob Data Owner" --assignee <mi-principal-id> `
+az role assignment create --role "Storage Blob Data Owner" --assignee <mi-object-id> `
   --scope /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Storage/storageAccounts/<account>
 ```
 
