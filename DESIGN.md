@@ -363,7 +363,7 @@ No external browser is involved, so the Electron main process needs no change: t
 
 Approval and invitation are separate steps, and the invitation is manual: the administrator creates the user in the Entra admin centre (or sends a guest invitation) and Entra emails them the account details. A guest of the tenant signs in against the same single-tenant authority and receives a token whose `tid` is the resource tenant, so the existing validation (§4) applies unchanged.
 
-Automating the invitation with Graph `POST /v1.0/invites` is deferred. It would need a new **application** permission (`User.ReadWrite.All`) with admin consent, and `AZURE_CLIENT_SECRET` would have to be added to `hydrateSecrets` (`api/src/services/secrets.ts:74-79`), which currently resolves only the alias pepper and the storage account key. Graph must never be called from the unauthenticated request endpoint — only from the admin-only approve endpoint.
+Automating the invitation with Graph `POST /v1.0/invites` is deferred. It would need a new **application** permission (`User.ReadWrite.All`) with admin consent, and `AZURE_CLIENT_SECRET` would have to be added to `hydrateSecrets` (`api/src/services/secrets.ts:136`), which currently resolves only the alias pepper and the storage account key. Graph must never be called from the unauthenticated request endpoint — only from the admin-only approve endpoint.
 
 ### 14.10 Entra configuration
 
