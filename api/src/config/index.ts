@@ -18,6 +18,12 @@ export interface Config {
   cors: {
     origins: string[]
   }
+  account: {
+    adminEmails: string[]
+    allowlist: string[]
+    requestAllowedDomains: string[]
+    requestEnabled: boolean
+  }
   maxRequestBodySize: string
   ffprobe: {
     path: string
@@ -26,12 +32,16 @@ export interface Config {
 
 const DEFAULT_CORS_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173']
 
-function parseOrigins(value: string | undefined): string[] {
+function parseList(value: string | undefined): string[] {
   if (!value) return []
   return value
     .split(',')
-    .map((origin) => origin.trim())
-    .filter((origin) => origin.length > 0)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+}
+
+function parseOrigins(value: string | undefined): string[] {
+  return parseList(value)
 }
 
 export function loadConfig(): Config {
@@ -58,6 +68,15 @@ export function loadConfig(): Config {
     },
     cors: {
       origins: corsOrigins.length > 0 ? corsOrigins : DEFAULT_CORS_ORIGINS,
+    },
+    account: {
+      adminEmails: parseList(process.env.ACCOUNT_ADMIN_EMAILS),
+      allowlist: parseList(process.env.ACCOUNT_ALLOWLIST),
+      requestAllowedDomains: parseList(process.env.ACCESS_REQUEST_ALLOWED_DOMAINS),
+      // Opt-in. While this is false the access gate is not applied at all, so
+      // an unconfigured deployment keeps serving the users it already has
+      // rather than locking everyone out of their own library.
+      requestEnabled: process.env.ACCESS_REQUEST_ENABLED === 'true',
     },
     maxRequestBodySize: process.env.MAX_REQUEST_BODY_SIZE || '32mb',
     ffprobe: {
@@ -106,6 +125,13 @@ export function validateConfig(cfg: Config = config): string[] {
 
   if (cfg.auth.issuer && cfg.auth.issuer.includes('your_tenant')) {
     problems.push('AZURE_API_ISSUER still contains the "your_tenant" placeholder')
+  }
+
+  if (cfg.account.requestEnabled && cfg.account.adminEmails.length === 0) {
+    problems.push(
+      'ACCESS_REQUEST_ENABLED is true but ACCOUNT_ADMIN_EMAILS is empty, so no access ' +
+        'request could ever be approved'
+    )
   }
 
   return problems

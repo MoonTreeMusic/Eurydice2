@@ -16,6 +16,26 @@ function getBlobServiceUrl(): string {
 }
 
 /**
+ * Credential that needs no user assertion.
+ *
+ * The managed identity is preferred when configured: it is scoped by Azure RBAC
+ * rather than being a full-account credential. The storage account key is the
+ * local-development fallback. This is the only credential available to the
+ * unauthenticated access-request endpoints, which have no user token to assert.
+ */
+function getAppCredential(): TokenCredential | StorageSharedKeyCredential | undefined {
+  if (config.azure.managedIdentityClientId) {
+    return new ManagedIdentityCredential(config.azure.managedIdentityClientId)
+  }
+
+  if (config.azure.storageAccountKey) {
+    return new StorageSharedKeyCredential(config.azure.storageAccountName, config.azure.storageAccountKey)
+  }
+
+  return undefined
+}
+
+/**
  * Credential used for blob data operations (read/write metadata).
  *
  * The managed identity is preferred when configured: it is scoped by Azure RBAC
@@ -23,12 +43,9 @@ function getBlobServiceUrl(): string {
  * local-development fallback and is only *required* for SAS signing.
  */
 async function getDataCredential(userAccessToken: string): Promise<TokenCredential | StorageSharedKeyCredential> {
-  if (config.azure.managedIdentityClientId) {
-    return new ManagedIdentityCredential(config.azure.managedIdentityClientId)
-  }
-
-  if (config.azure.storageAccountKey) {
-    return new StorageSharedKeyCredential(config.azure.storageAccountName, config.azure.storageAccountKey)
+  const appCredential = getAppCredential()
+  if (appCredential) {
+    return appCredential
   }
 
   if (config.auth.clientSecret) {
@@ -96,6 +113,77 @@ export async function ensureUserContainer(alias: string, userAccessToken: string
   }
 }
 
+/**
+ * Name of the shared container holding access requests and approvals.
+ *
+ * It is deliberately *not* per-user: the requester has no Entra account yet, so
+ * there is no alias to namespace by (DESIGN.md §14.4).
+ */
+export const ACCESS_CONTAINER_NAME = 'eurydice-access'
+
+let accessContainerCache: Promise<ContainerClient> | undefined
+
+export async function ensureAccessContainer(): Promise<ContainerClient> {
+  if (!accessContainerCache) {
+    const pending = (async () => {
+      const credential = getAppCredential()
+      if (!credential) {
+        throw new Error(
+          'The access registry needs an app credential. Set AZURE_MI_CLIENT_ID for the managed ' +
+            'identity, or AZURE_STORAGE_ACCOUNT_KEY for local dev. On-behalf-of is not available ' +
+            'here: an access request is unauthenticated, so there is no user token to assert.'
+        )
+      }
+      const blobServiceClient = new BlobServiceClient(getBlobServiceUrl(), credential)
+      const containerClient = blobServiceClient.getContainerClient(ACCESS_CONTAINER_NAME)
+      await containerClient.createIfNotExists()
+      return containerClient
+    })()
+
+    accessContainerCache = pending
+
+    try {
+      return await pending
+    } catch (error) {
+      accessContainerCache = undefined
+      throw error
+    }
+  }
+
+  return accessContainerCache
+}
+
+export async function readAccessBlob(blobName: string): Promise<string | null> {
+  const containerClient = await ensureAccessContainer()
+  const blobClient = containerClient.getBlockBlobClient(blobName)
+
+  try {
+    const downloadResponse = await blobClient.download()
+    return await streamToString(downloadResponse.readableStreamBody!)
+  } catch (error: unknown) {
+    const restError = error as { code?: string }
+    if (restError.code === 'BlobNotFound') {
+      return null
+    }
+    throw error
+  }
+}
+
+export async function writeAccessBlob(blobName: string, content: string): Promise<void> {
+  const containerClient = await ensureAccessContainer()
+  const blobClient = containerClient.getBlockBlobClient(blobName)
+  await blobClient.upload(content, Buffer.byteLength(content))
+}
+
+export async function listAccessBlobNames(prefix: string): Promise<string[]> {
+  const containerClient = await ensureAccessContainer()
+  const names: string[] = []
+  for await (const blob of containerClient.listBlobsFlat({ prefix })) {
+    names.push(blob.name)
+  }
+  return names
+}
+
 export async function getLibrary(alias: string, userAccessToken: string): Promise<Library> {
   const containerClient = await ensureUserContainer(alias, userAccessToken)
   const blobClient = containerClient.getBlockBlobClient('library.json')
@@ -124,6 +212,39 @@ export async function saveLibrary(alias: string, library: Library, userAccessTok
   const blobClient = containerClient.getBlockBlobClient('library.json')
   const content = JSON.stringify(library, null, 2)
   await blobClient.upload(content, Buffer.byteLength(content))
+}
+
+/**
+ * First-login provisioning (DESIGN.md §14.6).
+ *
+ * Idempotent: an account whose library already exists is left completely
+ * untouched, so a repeated call cannot reset a user's library. Returns whether
+ * this call was the one that created the account, which `/api/me` reports as
+ * `provisioned: false` to drive the first-scan welcome state.
+ */
+export async function ensureAccount(
+  alias: string,
+  userAccessToken: string
+): Promise<{ created: boolean }> {
+  const containerClient = await ensureUserContainer(alias, userAccessToken)
+  const blobClient = containerClient.getBlockBlobClient('library.json')
+
+  if (await blobClient.exists()) {
+    return { created: false }
+  }
+
+  const library: Library = {
+    tracks: [],
+    playlists: [],
+    settings: { accountCreatedAt: Date.now(), schemaVersion: 1 },
+    nextId: 1,
+    nextPlaylistId: 1,
+  }
+
+  const content = JSON.stringify(library, null, 2)
+  await blobClient.upload(content, Buffer.byteLength(content))
+
+  return { created: true }
 }
 
 export async function uploadTrackFile(
