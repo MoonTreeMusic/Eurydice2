@@ -48,6 +48,9 @@ Express + TypeScript, `api/src/`. 15 routes: 14 under `/api/*` (all JWT-protecte
 | 14 | `EurydiceApiTest`'s `AZURE_STORAGE_ACCOUNT_KEY` was the literal string `AZURE_STORAGE_ACCOUNT_KEY` | App Service settings |
 | 15 | Deploy artifact is `api/dist` only — no `package.json`, no ffprobe → **prod scans silently produce 0 tracks** (`services/library.ts:68` swallows the error) | `.github/workflows/main_eurydiceapitest.yml` |
 | 16 | `api-deploy.yml` only lints and tests; there is no staging/production pipeline | `.github/workflows/` |
+| 17 | The deploy artifact was `api/dist` only — no `package.json`, no dependencies. App Service does not build on a zip deployment, so the app started and died on `Cannot find module 'dotenv/config'` | `.github/workflows/main_eurydiceapitest.yml` |
+| 18 | App Service does not resolve Key Vault references on these apps — the reference string reaches the container unchanged. The API resolves them itself using its managed identity | `api/src/services/secrets.ts` |
+| 19 | `EurydiceApiTest` pointed at app registration `ef5f237a-…`, which does not exist in the tenant; repointed to `EurydiceAppTest` | App Service settings |
 
 ### 2.3 Dead code (unreachable)
 
@@ -88,6 +91,8 @@ Express + TypeScript, `api/src/`. 15 routes: 14 under `/api/*` (all JWT-protecte
 - **Client** — MSAL user login. The only token the client holds is an API-scoped access token.
 - **API** — validates the token, requires a *user* token (`idtyp=user`, real `oid`), rejects app tokens, and derives `userAlias` (§5).
 - **Storage** — the API reaches each user's container using the service identity, and issues short-lived SAS URLs to clients for direct upload/playback. See §6 and §7.
+
+**Secrets.** The pepper and the storage account key live in Key Vault and are referenced from the app settings. App Service's own Key Vault reference resolution does not work on these apps — the reference string reaches the container unchanged — so **the API resolves the references itself at startup**, using its managed identity (`api/src/services/secrets.ts`). A reference that cannot be resolved stops the app with an explicit reason rather than starting with the wrong value.
 
 **Removed:** device-code ("cert") auth, `src/main/certAuth.js`, the `auth:get-token` / `auth:is-cert-auth` IPC channels, and the app-token `oid = appid` fallback.
 
@@ -186,6 +191,10 @@ eurydice/
 | **P0** | Merge the design docs; delete `DesignDoc.md` | this file is canonical |
 | **P1** | Real user auth: remove device-code; fix the scope contract, `acquireToken()` re-auth, app-token rejection; `userAlias` + `/api/me`; stop logging tokens; env-driven CORS; delete dead code | two Entra users see disjoint libraries; the oid-leak test passes |
 | **P1.5** | Deployment remediation: KV references; repoint `EurydiceApiTest` off the non-existent registration; make credential selection config-driven rather than `NODE_ENV`-driven; ship a container image with ffprobe | prod and test both complete a scan and play a track |
+
+**Deployment artifact.** The web app runs `npm start` straight from the deployed folder. App Service does not run a build for a zip deployment, so the artifact must carry its own dependencies: `package.json`, `dist/` and `node_modules` (production only). The Oryx build must stay disabled — it runs `npm run build`, which cannot succeed without the TypeScript sources, and it installs the dev dependencies on every deployment.
+
+**P1.5 status.** Done: the artifact is correct, both apps start, Key Vault references resolve through the managed identity, the issuer and audience are correct in both environments, and the managed identities can create their per-user containers. Remaining: ffprobe on the server (P5), and a scan against a real user to confirm metadata extraction end to end.
 | **P2** | API hardening: ETag writes, `LibraryRepository`, ULIDs, `tracks/{ulid}/audio`, direct-to-blob upload, error taxonomy, zod validation, container caching | two clients can write concurrently without loss |
 | **P3** | Monorepo: `packages/core` → `packages/ui` → `apps/desktop` → `apps/mobile` | desktop builds from the workspace and still passes its tests |
 | **P4** | Mobile: Expo auth, document picker, native audio | a phone can sign in, scan, and play |
@@ -217,8 +226,7 @@ eurydice/
 
 ## 13. Risks and open questions
 
-- **ffprobe on App Service** — the deploy ships no binary and no `package.json`; scans silently return zero tracks. P5 must ship a container image with ffmpeg.
-- **App Service request cap** — the current 500MB JSON body limit is above the platform's ~30MB cap; direct-to-blob upload (P2) removes the dependency.
+- **ffprobe on App Service** — the deploy ships no binary and no `package.json`; scans silently return zero tracks. P5 must ship a container image with ffmpeg.- **App Service request cap** — the current 500MB JSON body limit is above the platform's ~30MB cap; direct-to-blob upload (P2) removes the dependency.
 - **OBO was rejected** — per-user delegation would require per-container role assignments and a privileged grantor, with no change in user-facing experience. Documented here so it is not re-litigated.
 - **Entra registrations** — client ids in circulation: `890f0c0b-…` (dev, `EurydiceAppTest`), `8cbb8b45-…` (prod, `EurydiceAppProd`), `ef5f237a-…` (referenced by `EurydiceApiTest`, does not exist). The client build must target the right one per environment.
 - **Audio streaming through the API (§7)** trades egress for keylessness; revisit if usage grows.
