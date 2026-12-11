@@ -48,13 +48,14 @@ jobs:
           cp -r dist /tmp/deploy/dist
           npm ci --omit=dev --prefix /tmp/deploy
           cd /tmp/deploy
-          zip -r /tmp/api-deploy.zip .
+          zip -r "$GITHUB_WORKSPACE/api-deploy.zip" .
 
       - name: Upload artifact for deployment job
         uses: actions/upload-artifact@v4
         with:
           name: node-app
           path: api-deploy.zip
+          if-no-files-found: error
 
   deploy:
     runs-on: ubuntu-latest
