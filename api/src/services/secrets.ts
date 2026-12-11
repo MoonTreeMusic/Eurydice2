@@ -10,6 +10,59 @@ export interface KeyVaultReference {
 }
 
 /**
+ * Why a Key Vault reference could not be resolved.
+ *
+ * These are fixed literals. The SDK error carries the secret reference in its
+ * message, and the reference is read from the environment, so nothing derived
+ * from that error may reach a log — see the `js/clear-text-logging` rule.
+ */
+export type SecretFailureReason =
+  | 'access denied'
+  | 'secret not found'
+  | 'secret has no value'
+  | 'unknown error'
+
+/**
+ * A Key Vault reference that could not be resolved.
+ *
+ * Carries a reason rather than the underlying error, so the failure can be
+ * reported without disclosing the reference it was trying to resolve.
+ */
+export class SecretResolutionError extends Error {
+  constructor(readonly reason: SecretFailureReason) {
+    super(`Key Vault reference could not be resolved: ${reason}`)
+    this.name = 'SecretResolutionError'
+  }
+}
+
+/**
+ * Maps an SDK failure onto a fixed reason.
+ *
+ * Nothing is carried over from the error object: its message embeds the secret
+ * reference, which comes from the environment, and logging any part of it
+ * would write that reference to the logs.
+ */
+export function classifySecretFailure(error: unknown): SecretFailureReason {
+  const failure = error as { code?: string; statusCode?: number } | undefined
+  const status = failure?.statusCode
+  const code = failure?.code
+
+  if (status === 403 || code === 'Forbidden') return 'access denied'
+  if (status === 404 || code === 'ResourceNotFound') return 'secret not found'
+  return 'unknown error'
+}
+
+/**
+ * The reason for a failed resolution, as a fixed literal.
+ *
+ * Anything that is not a {@link SecretResolutionError} — including the raw SDK
+ * error — is reported as `unknown error` rather than inspected.
+ */
+export function describeSecretFailure(error: unknown): SecretFailureReason {
+  return error instanceof SecretResolutionError ? error.reason : 'unknown error'
+}
+
+/**
  * Parses an App Service Key Vault reference.
  *
  * The reference is the value stored in an app setting:
@@ -55,14 +108,23 @@ export async function resolveSecret(value?: string): Promise<string | undefined>
   const reference = parseKeyVaultReference(value)
   if (!reference) return value
 
-  const client = new SecretClient(reference.vaultUri, getCredential())
-  const secret = await client.getSecret(reference.secretName)
+  try {
+    const client = new SecretClient(reference.vaultUri, getCredential())
+    const secret = await client.getSecret(reference.secretName)
 
-  if (!secret.value) {
-    throw new Error(`Key Vault secret "${reference.secretName}" has no value`)
+    if (!secret.value) {
+      throw new SecretResolutionError('secret has no value')
+    }
+
+    return secret.value
+  } catch (error) {
+    // The SDK error is discarded here rather than reported: it embeds the
+    // reference, which is read from the environment.
+    if (error instanceof SecretResolutionError) {
+      throw error
+    }
+    throw new SecretResolutionError(classifySecretFailure(error))
   }
-
-  return secret.value
 }
 
 /**

@@ -6,7 +6,7 @@ import morgan from 'morgan'
 import { config, validateConfig } from './config/index.js'
 import { authMiddleware } from './middleware/auth.js'
 import { userKey } from './middleware/keys.js'
-import { hydrateSecrets } from './services/secrets.js'
+import { hydrateSecrets, describeSecretFailure } from './services/secrets.js'
 import { rateLimit } from 'express-rate-limit'
 import libraryRoutes from './routes/library.js'
 import playlistRoutes from './routes/playlists.js'
@@ -132,12 +132,12 @@ async function start(): Promise<void> {
   try {
     await hydrateSecrets()
   } catch (error) {
-    // The SDK error message can echo the secret reference, so only the
-    // symbolic code is logged.
-    const failure = error as { name?: string; code?: string }
+    // Only a fixed literal is logged. The SDK error embeds the secret
+    // reference, which comes from the environment, so neither it nor any
+    // property read from it may be written to the logs (js/clear-text-logging).
     console.error(
       '[Config] Could not resolve secrets from Key Vault:',
-      failure.code || failure.name || 'unknown error'
+      describeSecretFailure(error)
     )
     process.exit(1)
   }
