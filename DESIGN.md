@@ -1,12 +1,12 @@
 # Eurydice Architecture Design Doc
 
-*Last updated 2026-11-28. Supersedes `DesignDoc.md` (deleted — it was a near-duplicate of this file with un-fenced diagrams that rendered as broken ASCII art).*
+*Last updated 2026-12-10. Supersedes `DesignDoc.md` (deleted — it was a near-duplicate of this file with un-fenced diagrams that rendered as broken ASCII art).*
 
 ## 1. Status
 
 Desktop music player with a cloud backend. Electron + React on the desktop, Expo + React Native on mobile, one Express API on Azure App Service, per-user Azure Blob Storage.
 
-Auth is user-facing (Entra ID sign-in) but **the implementation does not yet do that** — see §2.2. The immediate goal is to make user auth real, then port to mobile.
+Auth is user-facing (Entra ID sign-in) and **is implemented**: MSAL user login, application tokens rejected, the `oid` mapped to an opaque alias that never leaves the API (§4, §5). The next piece of work is the **account model** — how a new person obtains access to the app (§14).
 
 ## 2. As-built today
 
@@ -51,6 +51,8 @@ Express + TypeScript, `api/src/`. 15 routes: 14 under `/api/*` (all JWT-protecte
 | 17 | The deploy artifact was `api/dist` only — no `package.json`, no dependencies. App Service does not build on a zip deployment, so the app started and died on `Cannot find module 'dotenv/config'` | `.github/workflows/main_eurydiceapitest.yml` |
 | 18 | App Service does not resolve Key Vault references on these apps — the reference string reaches the container unchanged. The API resolves them itself using its managed identity | `api/src/services/secrets.ts` |
 | 19 | `EurydiceApiTest` pointed at app registration `ef5f237a-…`, which does not exist in the tenant; repointed to `EurydiceAppTest` | App Service settings |
+
+Most of these were closed by P1 and P1.5 (see §11) and are retained for historical context. Still open: **#9** (ETag writes → P2) and **#16** (staging/production pipeline → P5).
 
 ### 2.3 Dead code (unreachable)
 
@@ -97,6 +99,8 @@ Express + TypeScript, `api/src/`. 15 routes: 14 under `/api/*` (all JWT-protecte
 **Removed:** device-code ("cert") auth, `src/main/certAuth.js`, the `auth:get-token` / `auth:is-cert-auth` IPC channels, and the app-token `oid = appid` fallback.
 
 **Required Entra setup** — app registration needs a delegated API scope matching the audience (`api://{clientId}/.default`); redirect URIs for `http://localhost:5173` (dev), `eurydice://auth` (packaged desktop), and `msauth://<bundle-id>://auth` (mobile), plus the registered iOS bundle id / Android package. **The Azure Storage delegated permission is not required** under the current storage model.
+
+**Sign-up is invite-only.** The tenant does **not** enable self-service sign-up, so a new person cannot exist in Entra until an administrator creates or invites their account. The app therefore offers an *access request* flow rather than a sign-up form, and the tenant membership is the primary gate — see §14.
 
 ## 5. Identifier policy
 
@@ -179,10 +183,11 @@ eurydice/
 | Track / playlist IDs | `number` | ULID string (`t_…` / `p_…`) |
 | `POST /api/library/scan` (base64 JSON body) | present | replaced by `POST /api/library/uploads` + `POST /api/library/tracks/finalize` |
 | `GET /api/audio/:trackId/url` | signed only when an account key is present; unsigned otherwise | always signed; later replaced by the HMAC stream URL (§7) |
-| `GET /api/me` | — | `{ alias, name, email }` — **never the oid** |
+| `GET /api/me` | — | `{ alias, name, email, provisioned, accountCreatedAt }` — **never the oid** |
 | Playback URL | contains `user-{oid}` | contains `user-{alias}` |
 | `DELETE /api/library/tracks/:id` | 400 on non-integer | 400 on non-ULID |
 | Error bodies | everything flattened to 500 | 401 / 403 / 404 / 409 with a typed shape |
+| `POST /api/access-requests` | — | request access — unauthenticated, rate-limited (§14.3) |
 
 ## 11. Roadmap
 
@@ -195,6 +200,8 @@ eurydice/
 **Deployment artifact.** The web app runs `npm start` straight from the deployed folder. App Service does not run a build for a zip deployment, so the artifact must carry its own dependencies: `package.json`, `dist/` and `node_modules` (production only). The Oryx build must stay disabled — it runs `npm run build`, which cannot succeed without the TypeScript sources, and it installs the dev dependencies on every deployment.
 
 **P1.5 status.** Done: the artifact is correct, both apps start, Key Vault references resolve through the managed identity, the issuer and audience are correct in both environments, and the managed identities can create their per-user containers. Remaining: ffprobe on the server (P5), and a scan against a real user to confirm metadata extraction end to end.
+
+| **P1.6** | Account model: access requests, admin approval, access gate, first-login provisioning, `preferred_username` fallback (§14) | a new user can request access from the app, an admin approves it, and their library is provisioned on first sign-in |
 | **P2** | API hardening: ETag writes, `LibraryRepository`, ULIDs, `tracks/{ulid}/audio`, direct-to-blob upload, error taxonomy, zod validation, container caching | two clients can write concurrently without loss |
 | **P3** | Monorepo: `packages/core` → `packages/ui` → `apps/desktop` → `apps/mobile` | desktop builds from the workspace and still passes its tests |
 | **P4** | Mobile: Expo auth, document picker, native audio | a phone can sign in, scan, and play |
@@ -223,11 +230,171 @@ eurydice/
 | Electron builds in CI | Deferred | active |
 | ~~Config split per environment~~ | ~~`config/default.ts\|staging\|production.ts`~~ | superseded: a flat `config/index.ts`; credential selection becomes config-driven in P1.5 |
 | ~~Electron in `electron/`~~ | ~~new Electron project structure~~ | superseded: main process stays in `src/main/` |
+| Account model | Invite-only: request in-app, admin approves, admin invites in Entra | planned (P1.6, §14) |
+| Tenant self-service sign-up | **Disabled** — the tenant stays closed and membership is granted by invitation | active |
+| Access approval store | Shared blob container `eurydice-access`, keyed by hashed email | planned (P1.6) |
+| Approval binding | By **email**, not alias — the requester has no Entra identity yet | planned (P1.6) |
+| Revocation | Delete the approval blob; the Entra account is left untouched | planned (P1.6) |
+| Entra invitation | Manual in the Entra admin centre; Graph automation deferred | planned (P1.6) |
 
 ## 13. Risks and open questions
 
-- **ffprobe on App Service** — the deploy ships no binary and no `package.json`; scans silently return zero tracks. P5 must ship a container image with ffmpeg.- **App Service request cap** — the current 500MB JSON body limit is above the platform's ~30MB cap; direct-to-blob upload (P2) removes the dependency.
+- **ffprobe on App Service** — the deploy ships no binary and no `package.json`; scans silently return zero tracks. P5 must ship a container image with ffmpeg.
+- **App Service request cap** — the current 500MB JSON body limit is above the platform's ~30MB cap; direct-to-blob upload (P2) removes the dependency.
 - **OBO was rejected** — per-user delegation would require per-container role assignments and a privileged grantor, with no change in user-facing experience. Documented here so it is not re-litigated.
 - **Entra registrations** — client ids in circulation: `890f0c0b-…` (dev, `EurydiceAppTest`), `8cbb8b45-…` (prod, `EurydiceAppProd`), `ef5f237a-…` (referenced by `EurydiceApiTest`, does not exist). The client build must target the right one per environment.
 - **Audio streaming through the API (§7)** trades egress for keylessness; revisit if usage grows.
 - **Offline** needs client-mintable IDs — ULIDs are chosen partly to keep that door open.
+- **The access-request endpoint is unauthenticated** (§14.7) — it is a write vector on shared storage and needs its own rate limits, body cap, domain restriction and kill switch.
+- **The shared access container holds email addresses** — the one place where the alias model (§5) does not protect a personal identifier.
+- **Approval is bound to an email address** — a user who signs in with a different address than the one they requested with is rejected until an admin approves that address.
+
+---
+
+## 14. Account model (planned)
+
+*Planned — this section is the design of record for **P1.6**. Nothing in it is implemented yet.*
+
+### 14.1 What "create an account" means
+
+Eurydice has no user database and never will: the Entra `oid` is the only identity (§5) and no password is ever handled by the app. A user "creates an account" by being **invited into the Entra tenant**, and the app provisions their library on their first authenticated request.
+
+The tenant stays **closed**. Self-service sign-up (SSPR) is **not** enabled, and the app registrations remain *Accounts in this organizational directory only*. Two consequences shape everything below:
+
+1. A new person cannot sign in until an administrator has created or invited their Entra account. The app therefore cannot self-serve sign-up; it can only **request access**.
+2. Because membership in the tenant is granted by an administrator, tenant membership is the primary gate. The application-level gate (§14.5) exists to make approval explicit, revocable and auditable.
+
+The alternative designs were considered and rejected:
+
+| Design | Rejected because |
+|---|---|
+| Tenant self-service sign-up (SSPR) | Lets anyone who reaches the sign-up page become a tenant member; the allowlist then becomes load-bearing rather than advisory. |
+| Multi-tenant app + "Any Microsoft account" | Requires the API to validate tokens from an unbounded set of tenants (§4), widening the attack surface for no benefit at this scale. |
+| Eurydice-local accounts (email + password) | Contradicts §4 and §5, and introduces password storage, reset and verification flows into a client that currently has none. |
+
+### 14.2 Flow
+
+| # | Actor | Action | Result |
+|---|---|---|---|
+| 1 | person | `POST /api/access-requests` | API writes `requests/{id}.json`, returns `{ id, status: 'pending' }` |
+| 2 | admin | `GET /api/admin/access-requests` | API lists the pending requests |
+| 3 | admin | `POST /api/admin/access-requests/:id/approve` | API writes `approvals/{hash}.json` |
+| 4 | admin | Entra admin centre — invite the person | Entra emails the account details |
+| 5 | person | polls `GET /api/access-requests/:id` | status becomes `approved` |
+| 6 | person | signs in with Microsoft | Entra issues a user token for the tenant |
+| 7 | person | `GET /api/library/tracks` (Bearer) | gate passes → container and library provisioned (§14.6) |
+
+Steps 3 and 4 are separate actions: the application records the approval, and either a human or Graph (§14.9) performs the invitation. The requester is told to expect an email — the app itself sends none.
+
+### 14.3 API surface
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/api/access-requests` | none | Request access. Returns `{ id, status: 'pending' }`. |
+| GET | `/api/access-requests/:id` | none | Poll status: `pending` \| `approved` \| `rejected`. |
+| GET | `/api/admin/access-requests` | admin | List pending requests. |
+| POST | `/api/admin/access-requests/:id/approve` | admin | Approve — writes the approval blob. |
+| POST | `/api/admin/access-requests/:id/reject` | admin | Reject — clears the request. |
+
+"An admin" is a signed-in user whose address is listed in `ACCOUNT_ADMIN_EMAILS`. The admin authenticates exactly like any other user; there is no separate admin credential and no separate admin token.
+
+The request id is a random UUID. `GET /api/access-requests/:id` returns only the status, never the address, so possession of the id is what authorises seeing it.
+
+### 14.4 Access registry
+
+One blob per item, so no read-modify-write race exists — the `library.json` race (§2.2 #9) is deliberately not repeated here:
+
+```
+eurydice-access/
+  requests/{uuid}.json      { id, email, note, requestedAt, status }
+  approvals/{sha256}.json   { email, approvedAt, approvedBy }
+```
+
+`eurydice-access` is a **shared** container, not a per-user one: the requester has no Entra account yet, so there is no alias to namespace by. It is created on demand by the managed identity, the same way `user-{alias}` containers are (`api/src/services/blobStorage.ts:78`).
+
+Blob names are the hex SHA-256 of the normalised (trimmed, lowercased) address, so a container listing does not disclose who asked. The address itself lives in the blob body.
+
+### 14.5 The access gate
+
+A new middleware, applied **after** `authMiddleware` and **before** every route handler, so a rejected user never reaches `ensureUserContainer` and no container is ever created for them.
+
+A request passes when the caller's normalised address (`preferred_username || email || upn`) is either
+
+- listed in the static `ACCOUNT_ALLOWLIST`, or
+- present in the approval store (§14.4).
+
+Otherwise the response is `403 { error: 'AccountNotAllowed' }` — deliberately distinct from 401, so the client can say "waiting for approval" instead of "please sign in again".
+
+Two details that are easy to get wrong:
+
+- **`preferred_username` is required.** v2.0 tokens rarely carry `upn`, and often carry no `email` either; `preferred_username` is the reliable claim. The current fallback chain (`api/src/middleware/auth.ts:114`) drops the address for many users, which would break both the gate and `/api/me`.
+- **The approval set is cached** in memory for ~60 s and invalidated on approve, so an ordinary API call does not read blob storage to be authorised.
+
+### 14.6 First-login provisioning
+
+`ensureAccount(alias, token)` is idempotent: if `library.json` is absent it creates the container and writes the initial library — `tracks: []`, `playlists: []`, `settings: { accountCreatedAt, schemaVersion: 1 }`, `nextId: 1`, `nextPlaylistId: 1` — and does nothing if the blob already exists.
+
+`GET /api/me` (`api/src/index.ts:57`) gains `provisioned` and `accountCreatedAt` alongside the existing `alias`, `name` and `email`. The change is additive; the oid is still never returned.
+
+### 14.7 Abuse controls
+
+`POST /api/access-requests` is unauthenticated and writes to storage, so it gets its own limits rather than the global one (600 per 5 minutes, `api/src/index.ts:39`):
+
+| Control | Value |
+|---|---|
+| Rate limit | 5 per hour and 20 per day per IP |
+| Body size | 4 KB for this route only |
+| Validation | `zod` — email format, note ≤ 500 characters, control characters stripped |
+| Domain restriction | `ACCESS_REQUEST_ALLOWED_DOMAINS` (optional) |
+| Kill switch | `ACCESS_REQUEST_ENABLED` |
+
+The response is the same shape whether or not the address is already approved or already a tenant member, so the endpoint cannot be used to probe who has an account. The status endpoint tells the truth, but only to a holder of the unguessable id.
+
+### 14.8 Client behaviour
+
+- The login screen (`src/renderer/App.jsx:242`) gains a **"Request access"** link that opens a small form — address, optional note.
+- After submitting, the client polls `GET /api/access-requests/:id` (bounded, e.g. 20 minutes) and switches to "You've been approved — sign in now" when the status changes. The id is kept in `localStorage` so the request survives an app restart.
+- The API client's error handling (`src/renderer/api/client.js:209-218`) collapses every non-OK response into one generic message; `403 AccountNotAllowed` must be split out so a signed-in-but-not-approved user sees the pending screen rather than an error toast.
+- `/api/me` reporting `provisioned: false` drives a welcome state that prompts for the first scan.
+
+No external browser is involved, so the Electron main process needs no change: there is no sign-up page to open in the system browser.
+
+### 14.9 Entra invitation
+
+Approval and invitation are separate steps, and the invitation is manual: the administrator creates the user in the Entra admin centre (or sends a guest invitation) and Entra emails them the account details. A guest of the tenant signs in against the same single-tenant authority and receives a token whose `tid` is the resource tenant, so the existing validation (§4) applies unchanged.
+
+Automating the invitation with Graph `POST /v1.0/invites` is deferred. It would need a new **application** permission (`User.ReadWrite.All`) with admin consent, and `AZURE_CLIENT_SECRET` would have to be added to `hydrateSecrets` (`api/src/services/secrets.ts:136`), which currently resolves only the alias pepper and the storage account key. Graph must never be called from the unauthenticated request endpoint — only from the admin-only approve endpoint.
+
+### 14.10 Entra configuration
+
+| Setting | Value | Why |
+|---|---|---|
+| Both app registrations | Supported account types = *Accounts in this organizational directory only* | keeps the tenant closed |
+| Both app registrations | *User assignment required: No* | otherwise every invited guest needs a manual assignment first |
+| Both app registrations | Delegated scope on `api://{clientId}` with **tenant-wide admin consent** | an invited guest is consented nothing by default and would fail with `AADSTS65001` on first sign-in |
+| Tenant | Self-service sign-up **off** | see §14.1 |
+
+### 14.11 Configuration keys
+
+| Variable | Purpose |
+|---|---|
+| `ACCOUNT_ADMIN_EMAILS` | Addresses allowed to approve and reject requests |
+| `ACCOUNT_ALLOWLIST` | Addresses pre-approved, bypassing the request flow |
+| `ACCESS_REQUEST_ALLOWED_DOMAINS` | Optional domain restriction on requests |
+| `ACCESS_REQUEST_ENABLED` | Kill switch for the request endpoint |
+
+All four are app settings on the API and belong in `api/.env` locally. `validateConfig` (`api/src/config/index.ts:82`) should report an empty `ACCOUNT_ADMIN_EMAILS` while the request endpoint is enabled, since it would otherwise be unapprovable.
+
+### 14.12 Tests
+
+- **API** — request validation and rate limits; a request is written to `requests/{id}.json`; approve writes `approvals/{hash}.json`; a non-admin gets 403 on the admin routes; the gate passes for the static allowlist and for an approved address; the gate fails with 403 for an unknown address **and creates no container**; provisioning is idempotent; the oid appears in no response body, header or URL.
+- **Client** — the request form submits and shows the pending state; the status flips to approved; a 403 renders the pending screen.
+- **Regression** — `api/src/middleware/auth.test.ts` and `api/src/services/identity.test.ts` continue to pass unchanged.
+
+### 14.13 Implementation order
+
+1. `preferred_username` fallback (`api/src/middleware/auth.ts`).
+2. Access registry service and the admin endpoints.
+3. The gate and `ensureAccount` provisioning.
+4. The client request form and the pending/approved screens.
+5. Graph-driven invitations, only if the manual step proves burdensome.
