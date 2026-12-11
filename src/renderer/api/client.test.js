@@ -1,0 +1,95 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { apiClient, ApiError } from './client'
+
+function makeResponse(status, body) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    text: async () => (body === undefined ? '' : JSON.stringify(body)),
+    json: async () => body,
+  }
+}
+
+beforeEach(() => {
+  global.fetch = vi.fn()
+  apiClient.accessToken = 'test-token'
+})
+
+describe('authenticated fetch', () => {
+  it('sends the bearer token and returns the parsed body', async () => {
+    global.fetch.mockResolvedValue(makeResponse(200, { alias: 'abc' }))
+
+    const result = await apiClient.fetch('/api/me')
+
+    expect(result).toEqual({ alias: 'abc' })
+    const [, options] = global.fetch.mock.calls[0]
+    expect(options.headers.Authorization).toBe('Bearer test-token')
+  })
+
+  it('throws a typed ApiError carrying AccountNotAllowed', async () => {
+    global.fetch.mockResolvedValue(
+      makeResponse(403, {
+        error: 'AccountNotAllowed',
+        message: 'This account has not been approved for Eurydice yet.',
+        statusCode: 403,
+      })
+    )
+
+    const error = await apiClient.fetch('/api/me').catch((e) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.code).toBe('AccountNotAllowed')
+    expect(error.status).toBe(403)
+  })
+
+  it('falls back to a status message when the body is not JSON', async () => {
+    global.fetch.mockResolvedValue({
+      status: 500,
+      ok: false,
+      text: async () => 'upstream exploded',
+      json: async () => ({}),
+    })
+
+    const error = await apiClient.fetch('/api/me').catch((e) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.code).toBe('')
+    expect(error.message).toBe('upstream exploded')
+  })
+})
+
+describe('unauthenticated fetch', () => {
+  it('sends no Authorization header', async () => {
+    global.fetch.mockResolvedValue(makeResponse(201, { id: 'req-1', status: 'pending' }))
+
+    const result = await apiClient.requestAccess('user@example.com', 'note')
+
+    expect(result).toEqual({ id: 'req-1', status: 'pending' })
+    const [, options] = global.fetch.mock.calls[0]
+    expect(options.headers.Authorization).toBeUndefined()
+
+    const body = JSON.parse(options.body)
+    expect(body).toEqual({ email: 'user@example.com', note: 'note' })
+  })
+
+  it('never acquires a token, so it works before sign-in', async () => {
+    apiClient.accessToken = null
+    global.fetch.mockResolvedValue(makeResponse(200, { id: 'req-1', status: 'approved' }))
+
+    await apiClient.getAccessRequestStatus('req-1')
+
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('throws a typed ApiError on a rate limit', async () => {
+    global.fetch.mockResolvedValue(
+      makeResponse(429, { error: 'TooManyRequests', message: 'Too many access requests.', statusCode: 429 })
+    )
+
+    const error = await apiClient.requestAccess('user@example.com', '').catch((e) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error.status).toBe(429)
+    expect(error.message).toBe('Too many access requests.')
+  })
+})

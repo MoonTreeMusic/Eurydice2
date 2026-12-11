@@ -1,16 +1,19 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { ViewTabs } from './components/ViewTabs'
+import { ViewTabs, VIEWS } from './components/ViewTabs'
 import { LibraryView } from './components/LibraryView'
 import { AlbumsView } from './components/AlbumsView'
 import { ArtistsView } from './components/ArtistsView'
 import { PlaylistsView } from './components/PlaylistsView'
 import { PlayerBar } from './components/PlayerBar'
 import { PromptDialog } from './components/PromptDialog'
+import { AccessRequestDialog } from './components/AccessRequestDialog'
+import { AdminView } from './components/AdminView'
 import { useAudioPlayer } from './hooks/useAudioPlayer'
 import { useAuth, apiClient } from './hooks/useAuth'
+import { useAccessRequest } from './hooks/useAccessRequest'
 
 export default function App() {
-  const { isAuthenticated, isLoading, login } = useAuth()
+  const { isAuthenticated, isLoading, login, logout } = useAuth()
   const [libraryTracks, setLibraryTracks] = useState([])
   const [scanProgress, setScanProgress] = useState(null)
   const [view, setView] = useState('library')
@@ -19,8 +22,12 @@ export default function App() {
   const [activePlaylist, setActivePlaylist] = useState(null)
   const [prompt, setPrompt] = useState(null)
   const [loginError, setLoginError] = useState(null)
+  const [me, setMe] = useState(null)
+  const [pendingApproval, setPendingApproval] = useState(false)
+  const [showRequestDialog, setShowRequestDialog] = useState(false)
   const promptResolve = useRef(null)
   const player = useAudioPlayer()
+  const accessRequest = useAccessRequest()
 
   const handleLogin = useCallback(async () => {
     setLoginError(null)
@@ -55,11 +62,44 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (!isAuthenticated) {
+      setMe(null)
+      setPendingApproval(false)
+      return
+    }
+
+    let cancelled = false
+
+    // `/api/me` is the first call that can be refused by the access gate, so it
+    // is what decides between the library and the pending screen.
+    apiClient
+      .getMe()
+      .then((profile) => {
+        if (cancelled) return
+        setMe(profile)
+        setPendingApproval(false)
+      })
+      .catch((error) => {
+        if (cancelled) return
+        if (error?.code === 'AccountNotAllowed') {
+          setMe(null)
+          setPendingApproval(true)
+          return
+        }
+        console.error('Could not load profile:', error)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [isAuthenticated])
+
+  useEffect(() => {
+    if (isAuthenticated && me) {
       apiClient.getTracks().then(setLibraryTracks)
       refreshPlaylists()
     }
-  }, [isAuthenticated, refreshPlaylists])
+  }, [isAuthenticated, me, refreshPlaylists])
 
   const changeView = useCallback((next) => {
     setView(next)
@@ -231,6 +271,68 @@ export default function App() {
     menuProps,
   }
 
+  const tabs = me?.isAdmin ? [...VIEWS, { id: 'admin', label: 'Admin' }] : VIEWS
+
+  function renderAccessRequest() {
+    if (accessRequest.status === 'approved') {
+      return (
+        <div className="access-status">
+          <p>You&apos;ve been approved — sign in now.</p>
+          <div className="access-actions">
+            <button className="btn-icon btn-primary" onClick={handleLogin}>
+              Sign in with Microsoft
+            </button>
+            <button className="btn-icon" onClick={accessRequest.clear}>
+              Start over
+            </button>
+          </div>
+        </div>
+      )
+    }
+
+    if (accessRequest.status === 'rejected') {
+      return (
+        <div className="access-status">
+          <p>Your access request was not approved.</p>
+          <div className="access-actions">
+            <button className="btn-icon" onClick={accessRequest.clear}>
+              Request again
+            </button>
+          </div>
+        </div>
+      )
+    }
+
+    if (accessRequest.requestId) {
+      return (
+        <div className="access-status">
+          <p>
+            Your request is pending. Once an administrator approves it, Microsoft will email you
+            about setting up your account.
+          </p>
+          <div className="access-actions">
+            {accessRequest.pollExpired ? (
+              <button className="btn-icon" onClick={accessRequest.refresh}>
+                Check again
+              </button>
+            ) : (
+              <span className="access-hint">Checking for updates…</span>
+            )}
+            <button className="btn-icon" onClick={accessRequest.clear}>
+              Start over
+            </button>
+          </div>
+        </div>
+      )
+    }
+
+    return (
+      <button className="btn-link" onClick={() => setShowRequestDialog(true)}>
+        Request access
+      </button>
+    )
+  }
+
   if (isLoading) {
     return (
       <div className="app">
@@ -249,12 +351,45 @@ export default function App() {
             Sign in with Microsoft
           </button>
           {loginError && <p className="login-error">{loginError}</p>}
+          {renderAccessRequest()}
+        </div>
+        {showRequestDialog && (
+          <AccessRequestDialog
+            isSubmitting={accessRequest.isSubmitting}
+            error={accessRequest.error}
+            onCancel={() => setShowRequestDialog(false)}
+            onSubmit={async (email, note) => {
+              const ok = await accessRequest.submit(email, note)
+              if (ok) setShowRequestDialog(false)
+            }}
+          />
+        )}
+      </div>
+    )
+  }
+
+  if (pendingApproval) {
+    return (
+      <div className="app">
+        <div className="login-screen">
+          <h1>Eurydice</h1>
+          <p>Your account has not been approved yet.</p>
+          <p className="access-hint">
+            You are signed in, but an administrator still has to approve this address before your
+            library is created.
+          </p>
+          <button className="btn-icon" onClick={logout}>
+            Sign out
+          </button>
         </div>
       </div>
     )
   }
 
   function renderView() {
+    if (view === 'admin' && me?.isAdmin) {
+      return <AdminView />
+    }
     if (view === 'playlists') {
       return (
         <PlaylistsView
@@ -276,7 +411,11 @@ export default function App() {
       return (
         <div className="empty-state">
           <div className="empty-icon">♪</div>
-          <p className="empty-message">No music in library</p>
+          {me && me.provisioned === false ? (
+            <p className="empty-message">Welcome to Eurydice — your library is ready. Add your first tracks.</p>
+          ) : (
+            <p className="empty-message">No music in library</p>
+          )}
           <button className="btn-icon" onClick={handleScanFolder}>
             Scan a Folder
           </button>
@@ -292,7 +431,7 @@ export default function App() {
     <div className="app">
       <header className="app-header">
         <h1 className="app-title">Eurydice</h1>
-        <ViewTabs view={view} onChange={changeView} />
+        <ViewTabs view={view} onChange={changeView} views={tabs} />
         <div className="header-actions">
           <input
             className="search-input"

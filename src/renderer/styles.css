@@ -822,3 +822,97 @@ body {
   background: rgba(224, 75, 75, 0.1);
   border-radius: 4px;
 }
+
+.btn-link {
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 4px;
+}
+
+.btn-link:hover {
+  color: var(--accent-hover);
+}
+
+.access-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 420px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.access-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.access-hint {
+  color: var(--text-muted);
+  font-size: 13px;
+  max-width: 420px;
+  text-align: center;
+}
+
+.modal-help {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.modal-textarea {
+  resize: vertical;
+  font-family: inherit;
+}
+
+.admin-view {
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.admin-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.admin-help {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin-bottom: 16px;
+  max-width: 640px;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.admin-table th,
+.admin-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.admin-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.admin-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
