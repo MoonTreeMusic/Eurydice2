@@ -230,12 +230,12 @@ eurydice/
 | Electron builds in CI | Deferred | active |
 | ~~Config split per environment~~ | ~~`config/default.ts\|staging\|production.ts`~~ | superseded: a flat `config/index.ts`; credential selection becomes config-driven in P1.5 |
 | ~~Electron in `electron/`~~ | ~~new Electron project structure~~ | superseded: main process stays in `src/main/` |
-| Account model | Invite-only: request in-app, admin approves, admin invites in Entra | planned (P1.6, §14) |
+| Account model | Invite-only: request in-app, admin approves, admin invites in Entra | active (§14) |
 | Tenant self-service sign-up | **Disabled** — the tenant stays closed and membership is granted by invitation | active |
-| Access approval store | Shared blob container `eurydice-access`, keyed by hashed email | planned (P1.6) |
-| Approval binding | By **email**, not alias — the requester has no Entra identity yet | planned (P1.6) |
+| Access approval store | Shared blob container `eurydice-access`, keyed by hashed email | active |
+| Approval binding | By **email**, not alias — the requester has no Entra identity yet | active |
 | Revocation | Delete the approval blob; the Entra account is left untouched | planned (P1.6) |
-| Entra invitation | Manual in the Entra admin centre; Graph automation deferred | planned (P1.6) |
+| Entra invitation | Manual in the Entra admin centre; Graph automation deferred | active |
 
 ## 13. Risks and open questions
 
@@ -251,9 +251,9 @@ eurydice/
 
 ---
 
-## 14. Account model (planned)
+## 14. Account model
 
-*Planned — this section is the design of record for **P1.6**. Nothing in it is implemented yet.*
+*Implemented — this section is the design of record for **P1.6**. Steps 1–4 of §14.13 are in place; the gate is opt-in via `ACCESS_REQUEST_ENABLED` and is not applied at all while that is false. Revocation and Graph-driven invitations (§14.9) are not implemented.*
 
 ### 14.1 What "create an account" means
 
