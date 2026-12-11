@@ -9,6 +9,7 @@ interface AzureADTokenPayload {
   sub?: string
   upn?: string
   email?: string
+  preferred_username?: string
   name?: string
   appid?: string
   idtyp?: string
@@ -62,6 +63,20 @@ function unauthorized(res: Response, message: string): void {
   })
 }
 
+/**
+ * The address a token identifies the user by.
+ *
+ * v2.0 tokens rarely carry `upn`, and often carry no `email` either, so
+ * `preferred_username` is the reliable claim. The access gate (DESIGN.md §14.5)
+ * and `/api/me` both key on this value, so a token that drops it would lock the
+ * user out of their own library.
+ */
+export function resolveTokenAddress(
+  payload: Pick<AzureADTokenPayload, 'preferred_username' | 'email' | 'upn'>
+): string | undefined {
+  return payload.preferred_username || payload.email || payload.upn
+}
+
 export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization
 
@@ -111,7 +126,7 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
         req.user = {
           alias: deriveUserAlias(oid),
           name: payload.name,
-          email: payload.email || payload.upn,
+          email: resolveTokenAddress(payload),
           accessToken: token,
         }
       } catch (aliasError) {
