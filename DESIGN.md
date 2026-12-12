@@ -41,12 +41,12 @@ Verified 2026-12-12 against the code on `main` and the live App Service settings
 |---|---|---|
 | `CORS_ORIGINS` is not set on either deployed app, so both fall back to the dev origins | `api/src/index.ts:23` | A packaged Electron app loads over `file://` and sends `Origin: null`, which that list cannot match, so the packaged build cannot call the API at all. The dev server is unaffected. |
 | `library.json` is read-modify-written without an ETag | `api/src/services/blobStorage.ts:187` | Two clients writing at once lose one another's changes (P2). The access registry (§14.4) avoids this by using one blob per item. |
-| The deployed image ships no ffprobe | `.github/workflows/main_eurydiceapitest.yml` | A scan against a real user returns zero tracks and no error, because `services/library.ts` swallows the failure per file. P5 ships a container image with ffmpeg. |
+| The deployed artifact ships no ffprobe | `.github/workflows/main_eurydiceapitest.yml` | **closed** — the artifact carries a static ffprobe, and a scan that cannot extract metadata now fails with the reason instead of answering "zero tracks" |
 | `EurydiceApiProd` is deployed by hand, outside CI | `.github/workflows/` | Its deployed version is untracked. It already carries `ACCESS_REQUEST_ENABLED=true`, which is inert until it is redeployed with the account model. |
 
 ### 2.3 CI/CD
 
-`api-deploy.yml` → lint + test only. `main_eurydiceapitest.yml` → assembles the deployment artifact (`package.json`, `package-lock.json`, `dist/` and production `node_modules`) and deploys it to `EurydiceApiTest`, slot `Production`. No container image, no approval gate, no staging.
+`api-deploy.yml` → lint + test only. `main_eurydiceapitest.yml` → assembles the deployment artifact (`package.json`, `package-lock.json`, `dist/`, production `node_modules` and a static `ffprobe`) and deploys it to `EurydiceApiTest`, slot `Production`. No approval gate, no staging.
 
 ## 3. Target architecture
 
@@ -184,11 +184,11 @@ eurydice/
 | **P2** | API hardening: ETag writes, `LibraryRepository`, ULIDs, `tracks/{ulid}/audio`, direct-to-blob upload, error taxonomy, zod validation, container caching | two clients can write concurrently without loss |
 | **P3** | Monorepo: `packages/core` → `packages/ui` → `apps/desktop` → `apps/mobile` | desktop builds from the workspace and still passes its tests |
 | **P4** | Mobile: Expo auth, document picker, native audio | a phone can sign in, scan, and play |
-| **P5** | CI/CD: container image with ffmpeg, staging slot, production approval gate, Electron build | a PR deploys a working API that can extract metadata |
+| **P5** | CI/CD: staging slot, production approval gate, Electron build | a PR deploys to a staging slot behind an approval gate |
 | **P6** | Offline support (deferred) | — |
 | **P7** | **Keyless storage** (§7): HMAC-signed streaming for playback, then chunked uploads | no long-lived storage credential remains |
 
-**Deployment artifact.** The web app runs `npm start` straight from the deployed folder. App Service does not run a build for a zip deployment, so the artifact must carry its own dependencies: `package.json`, `dist/` and `node_modules` (production only). The Oryx build must stay disabled — it runs `npm run build`, which cannot succeed without the TypeScript sources, and it installs the dev dependencies on every deployment.
+**Deployment artifact.** The web app runs `npm start` straight from the deployed folder. App Service does not run a build for a zip deployment, so the artifact must carry its own dependencies: `package.json`, `dist/` and `node_modules` (production only). The App Service images do not ship ffmpeg, so the artifact carries a static `ffprobe` as well, and `FFPROBE_PATH` points at it. The Oryx build must stay disabled — it runs `npm run build`, which cannot succeed without the TypeScript sources, and it installs the dev dependencies on every deployment.
 
 ## 12. Decisions
 

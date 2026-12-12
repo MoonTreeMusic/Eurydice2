@@ -39,14 +39,27 @@ jobs:
       # artifact has to carry its own dependencies: App Service does not run a
       # build for a zip deployment, and without node_modules the app cannot
       # even resolve express.
+      # The deployed app extracts track metadata with ffprobe, and the App
+      # Service images do not ship ffmpeg. Without it a scan returns zero
+      # tracks and no error, so the binary travels in the artifact.
       - name: Assemble deployment artifact
+        env:
+          FFPROBE_VERSION: '6.0.1'
+          FFPROBE_URL: https://johnvansickle.com/ffmpeg/old-releases/ffmpeg-6.0.1-amd64-static.tar.xz
+          FFPROBE_SHA256: 28268bf402f1083833ea269331587f60a242848880073be8016501d864bd07a5
         run: |
-          set -e
-          rm -rf /tmp/deploy
-          mkdir -p /tmp/deploy
+          set -euo pipefail
+          rm -rf /tmp/deploy /tmp/ffprobe
+          mkdir -p /tmp/deploy /tmp/ffprobe
           cp package.json package-lock.json /tmp/deploy/
           cp -r dist /tmp/deploy/dist
           npm ci --omit=dev --prefix /tmp/deploy
+
+          curl -fsSL "$FFPROBE_URL" -o /tmp/ffprobe.tar.xz
+          echo "$FFPROBE_SHA256  /tmp/ffprobe.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/ffprobe.tar.xz -C /tmp/ffprobe --strip-components=1 "ffmpeg-$FFPROBE_VERSION-amd64-static/ffprobe"
+          install -m 755 /tmp/ffprobe/ffprobe /tmp/deploy/ffprobe
+
           cd /tmp/deploy
           zip -r "$GITHUB_WORKSPACE/api-deploy.zip" .
 

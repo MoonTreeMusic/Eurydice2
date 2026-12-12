@@ -28,9 +28,10 @@ export async function scanFolder(
   userAccessToken: string,
   files: { filename: string; data: Buffer }[],
   onProgress?: (current: number, total: number) => void
-): Promise<{ count: number; tracks: Track[] }> {
+): Promise<{ count: number; tracks: Track[]; errors: string[] }> {
   const library = await getLibrary(alias, userAccessToken)
   let count = 0
+  const errors: string[] = []
   const tempDir = os.tmpdir()
 
   for (let i = 0; i < files.length; i++) {
@@ -72,6 +73,13 @@ export async function scanFolder(
       fs.unlinkSync(tempFilePath)
     } catch (error) {
       console.error('Error processing file:', filename, error)
+      // The reason is collected as well as logged. A server without ffprobe
+      // failed every file, and the scan still answered "zero tracks", which
+      // looked exactly like a library with no music in it.
+      const message = (error as Error).message || 'Unknown error'
+      if (!errors.includes(message)) {
+        errors.push(message)
+      }
     }
 
     onProgress?.(i + 1, files.length)
@@ -79,7 +87,7 @@ export async function scanFolder(
 
   await saveLibrary(alias, library, userAccessToken)
 
-  return { count, tracks: sortTracks(library.tracks) }
+  return { count, tracks: sortTracks(library.tracks), errors }
 }
 
 export async function deleteTrack(alias: string, userAccessToken: string, trackId: number): Promise<{ removed: number }> {
