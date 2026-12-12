@@ -23,6 +23,7 @@ export default function App() {
   const [prompt, setPrompt] = useState(null)
   const [loginError, setLoginError] = useState(null)
   const [me, setMe] = useState(null)
+  const [profileError, setProfileError] = useState(null)
   const [pendingApproval, setPendingApproval] = useState(false)
   const [showRequestDialog, setShowRequestDialog] = useState(false)
   const promptResolve = useRef(null)
@@ -85,16 +86,21 @@ export default function App() {
       .then((profile) => {
         if (cancelled) return
         setMe(profile)
+        setProfileError(null)
         setPendingApproval(false)
       })
       .catch((error) => {
         if (cancelled) return
         if (error?.code === 'AccountNotAllowed') {
           setMe(null)
+          setProfileError(null)
           setPendingApproval(true)
           return
         }
         console.error('Could not load profile:', error)
+        // Without this the app renders an empty library, which is
+        // indistinguishable from having no music in it.
+        setProfileError(error?.message || 'Could not load your profile')
       })
 
     return () => {
@@ -413,6 +419,18 @@ export default function App() {
           onRemoveFromPlaylist={handleRemoveFromPlaylist}
           menuProps={menuProps}
         />
+      )
+    }
+    if (profileError) {
+      return (
+        <div className="empty-state">
+          <div className="empty-icon">!</div>
+          <p className="empty-message">Could not load your library</p>
+          <p className="access-hint">{profileError}</p>
+          <p className="access-hint">
+            The sign-in succeeded, but the API refused the request. The API log has the reason.
+          </p>
+        </div>
       )
     }
     if (libraryTracks.length === 0) {
