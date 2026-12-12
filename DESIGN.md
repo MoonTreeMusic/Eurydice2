@@ -79,6 +79,7 @@ Verified 2026-12-12 against the code on `main` and the live App Service settings
 - **Client** — MSAL user login. The only token the client holds is an API-scoped access token.
 - **API** — validates the token, requires a *user* token (`idtyp=user`, real `oid`), rejects app tokens, and derives `userAlias` (§5).
 - **Storage** — the API reaches each user's container using the service identity, and issues short-lived SAS URLs to clients for direct upload/playback. See §6 and §7.
+- **Signing out** — the app header offers a sign out. It clears the whole MSAL cache, not one account's tokens, so no identity is left behind to sign in again on the next start, and the app returns to the sign-in screen with nothing of the previous account still on it.
 
 **Secrets.** The pepper and the storage account key live in Key Vault and are referenced from the app settings. App Service's own Key Vault reference resolution does not work on these apps — the reference string reaches the container unchanged — so **the API resolves the references itself at startup**, using its managed identity (`api/src/services/secrets.ts`). A reference that cannot be resolved stops the app with an explicit reason rather than starting with the wrong value.
 
