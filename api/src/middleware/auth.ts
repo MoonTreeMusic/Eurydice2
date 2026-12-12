@@ -86,8 +86,10 @@ export function resolveTokenAddress(
  * accept both forms of the audience. Both resolve to the same application, so
  * this does not widen what a token can reach.
  */
-export function acceptableAudiences(audience: string = config.auth.audience): string[] {
-  const values = [audience]
+export function acceptableAudiences(
+  audience: string = config.auth.audience
+): [string, ...string[]] {
+  const values: [string, ...string[]] = [audience]
   const clientId = audience.replace(/^api:\/\//, '')
   if (clientId && clientId !== audience) {
     values.push(clientId)
