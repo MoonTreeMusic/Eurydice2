@@ -1,12 +1,20 @@
 # Eurydice Development Notes
 
+## Documentation policy
+`DESIGN.md` describes **the design as it should be**, not a history of how it got there.
+- Document the current state. Do not record what was removed, replaced, superseded or deleted.
+- No changelogs, no "previously…", no "~~struck-through~~" alternatives, no notes about deleted files.
+- If an item is done, **delete it** rather than marking it complete. Finished work belongs in the commit log, not the design doc.
+- Keep open issues and known gaps — those are current state.
+- Do not restate historical facts that the code already expresses (which files exist, how a feature was named before).
+
 ## Project Structure
 - **Electron + React** desktop music player
 - **Frontend**: `src/renderer/` (Vite + React)
 - **Electron main**: `src/main/main.js` (window only — the renderer talks to the API over HTTP)
 - **API server**: `api/` (Express + TypeScript)
 - **Shared types**: `shared/types.ts`
-- **Architecture**: see `DESIGN.md` (canonical — `DesignDoc.md` was removed)
+- **Architecture**: see `DESIGN.md` (canonical)
 
 ## Running the App
 ```powershell
@@ -46,11 +54,11 @@ cd api; npm run test   # Vitest
 | `AZURE_STORAGE_ACCOUNT_KEY` | Used **only** to sign SAS URLs (see "Storage" below). |
 | `AZURE_API_AUDIENCE` | Must be `api://<client-id>`; clients request this exact scope. |
 | `AZURE_API_ISSUER` | `https://login.microsoftonline.com/{tenant}/v2.0`. The literal placeholder `your_tenant` silently rejects every token. |
-| `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. |
-| `MAX_REQUEST_BODY_SIZE` | Defaults to `32mb` (the App Service cap). Raise locally while the scan endpoint still sends base64 payloads. |
+| `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. **Neither deployed app sets it**, so a packaged Electron app (which loads over `file://` and sends `Origin: null`) is blocked — see DESIGN.md §2.2. |
+| `MAX_REQUEST_BODY_SIZE` | Defaults to `30mb` (the App Service cap). Raise locally while the scan endpoint still sends base64 payloads. |
 
 ## Authentication
-- **User sign-in only** — MSAL in the renderer (system browser popup). The device-code path and `src/main/certAuth.js` were removed.
+- **User sign-in only** — MSAL in the renderer (system browser popup).
 - The client requests the scope **`api://<client-id>/.default`** (i.e. `VITE_AZURE_API_AUDIENCE`). A bare `<client-id>/.default` produces a token the API rejects.
 - The API **rejects application tokens** (`appid` present or `idtyp === 'app'`) — they would share one storage namespace.
 - The API accepts both the v2.0 and v1.0 (`sts.windows.net/{tenant}/`) issuers.
