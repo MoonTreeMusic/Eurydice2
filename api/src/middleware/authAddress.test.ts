@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { resolveTokenAddress } from './auth.js'
 
-// DESIGN.md §14.13 step 1: the gate and `/api/me` both key on the caller's
-// address, and v2.0 tokens often carry neither `upn` nor `email`.
+// The gate and `/api/me` both key on the caller's address, and v2.0 tokens
+// often carry neither `upn` nor `email`.
 describe('resolveTokenAddress', () => {
   it('prefers preferred_username', () => {
     expect(
