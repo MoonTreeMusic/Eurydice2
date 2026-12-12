@@ -263,7 +263,10 @@ class EurydiceApiClient {
 
     if (response.status === 401) {
       this.accessToken = null
-      throw new Error('Token expired or invalid')
+      // Carry the API's reason through. Collapsing every 401 into "token
+      // expired or invalid" hid the difference between an expired token, a
+      // rejected audience and a token the API refuses to accept at all.
+      throw await this.toApiError(response)
     }
 
     if (!response.ok) {

@@ -129,12 +129,18 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
 
       // App identities (device code / client credentials) are not users. They
       // would share a single storage namespace, so they are rejected outright.
-      if (payload.appid || payload.idtyp === 'app') {
+      //
+      // `appid` cannot be used to tell them apart: it names the client
+      // application, and both v1.0 and v2.0 *user* tokens carry it. The
+      // reliable discriminators are `idtyp === 'app'` on v2.0 and the absence
+      // of a user object id — a v1.0 application token has `sub` (the app's
+      // own object id) but no `oid`.
+      if (payload.idtyp === 'app') {
         unauthorized(res, 'Application tokens are not accepted; sign in as a user')
         return
       }
 
-      const oid = payload.oid || payload.sub
+      const oid = payload.oid
       if (!oid) {
         unauthorized(res, 'Token does not identify a user')
         return
