@@ -98,7 +98,11 @@ Most of these were closed by P1 and P1.5 (see §11) and are retained for histori
 
 **Removed:** device-code ("cert") auth, `src/main/certAuth.js`, the `auth:get-token` / `auth:is-cert-auth` IPC channels, and the app-token `oid = appid` fallback.
 
-**Required Entra setup** — app registration needs a delegated API scope matching the audience (`api://{clientId}/.default`); redirect URIs for `http://localhost:5173` (dev), `eurydice://auth` (packaged desktop), and `msauth://<bundle-id>://auth` (mobile), plus the registered iOS bundle id / Android package. **The Azure Storage delegated permission is not required** under the current storage model.
+**Required Entra setup** — **one app registration per environment serves as both the MSAL client and the API resource**: `VITE_AZURE_CLIENT_ID` and `AZURE_CLIENT_ID` are the same GUID, and the audience is `api://{thatGuid}` (§13). Redirect URIs for `http://localhost:5173` (dev), `eurydice://auth` (packaged desktop), and `msauth://<bundle-id>://auth` (mobile), plus the registered iOS bundle id / Android package.
+
+The client requests the **bare resource URI**, not a named scope: `src/renderer/api/client.js` builds `scopes: [VITE_AZURE_API_AUDIENCE]`, which resolves to every statically configured delegated permission on the resource. **No delegated scope is declared, and none is needed** — the API validates the signature, `aud`, `iss` and the algorithm and rejects app tokens, but never inspects `scp` (`api/src/middleware/auth.ts`), so a token with the right audience and no scopes is accepted. There is therefore nothing for admin consent to grant, and "My APIs" lists nothing because a registration does not list itself.
+
+**The Azure Storage delegated permission must not be granted** under the current storage model. It was left over from the rejected OBO design (§13) and has been removed from the registration; re-adding it would give the app a standing, tenant-wide delegated grant to Storage on behalf of every signed-in user, for a code path that stays dead while the managed identity or the account key is configured.
 
 **Sign-up is invite-only.** The tenant does **not** enable self-service sign-up, so a new person cannot exist in Entra until an administrator creates or invites their account. The app therefore offers an *access request* flow rather than a sign-up form, and the tenant membership is the primary gate — see §14.
 
@@ -242,7 +246,7 @@ eurydice/
 - **ffprobe on App Service** — the deploy ships no binary and no `package.json`; scans silently return zero tracks. P5 must ship a container image with ffmpeg.
 - **App Service request cap** — the current 500MB JSON body limit is above the platform's ~30MB cap; direct-to-blob upload (P2) removes the dependency.
 - **OBO was rejected** — per-user delegation would require per-container role assignments and a privileged grantor, with no change in user-facing experience. Documented here so it is not re-litigated.
-- **Entra registrations** — client ids in circulation: `890f0c0b-…` (dev, `EurydiceAppTest`), `8cbb8b45-…` (prod, `EurydiceAppProd`), `ef5f237a-…` (referenced by `EurydiceApiTest`, does not exist). The client build must target the right one per environment.
+- **Entra registrations** — client ids in circulation: `890f0c0b-…` (dev, `EurydiceAppTest`), `8cbb8b45-…` (prod, `EurydiceAppProd`), `ef5f237a-…` (referenced by `EurydiceApiTest`, does not exist). The client build must target the right one per environment. **Each registration is both the MSAL client and the API resource** — `VITE_AZURE_CLIENT_ID` and `AZURE_CLIENT_ID` are the same GUID — so there is no second registration to grant consent against (§4, §14.10).
 - **Audio streaming through the API (§7)** trades egress for keylessness; revisit if usage grows.
 - **Offline** needs client-mintable IDs — ULIDs are chosen partly to keep that door open.
 - **The access-request endpoint is unauthenticated** (§14.7) — it is a write vector on shared storage and needs its own rate limits, body cap, domain restriction and kill switch.
@@ -327,14 +331,14 @@ Otherwise the response is `403 { error: 'AccountNotAllowed' }` — deliberately 
 
 Two details that are easy to get wrong:
 
-- **`preferred_username` is required.** v2.0 tokens rarely carry `upn`, and often carry no `email` either; `preferred_username` is the reliable claim. The current fallback chain (`api/src/middleware/auth.ts:114`) drops the address for many users, which would break both the gate and `/api/me`.
-- **The approval set is cached** in memory for ~60 s and invalidated on approve, so an ordinary API call does not read blob storage to be authorised.
+- **`preferred_username` is required.** v2.0 tokens rarely carry `upn`, and often carry no `email` either; `preferred_username` is the reliable claim. The chain is `resolveTokenAddress` in `api/src/middleware/auth.ts` — `preferred_username || email || upn` — covered by `authAddress.test.ts`. Without the first term both the gate and `/api/me` would lose the address for many users.
+- **Approval lookups are not cached.** Every gated request reads the access container, so the approval store sits on the hot path; the global per-IP limiter bounds it. A short-lived in-memory set, invalidated on approve, would take that storage read off ordinary API calls — not implemented.
 
 ### 14.6 First-login provisioning
 
 `ensureAccount(alias, token)` is idempotent: if `library.json` is absent it creates the container and writes the initial library — `tracks: []`, `playlists: []`, `settings: { accountCreatedAt, schemaVersion: 1 }`, `nextId: 1`, `nextPlaylistId: 1` — and does nothing if the blob already exists.
 
-`GET /api/me` (`api/src/index.ts:57`) gains `provisioned` and `accountCreatedAt` alongside the existing `alias`, `name` and `email`. The change is additive; the oid is still never returned.
+`GET /api/me` (`api/src/index.ts:65`) gains `provisioned` and `isAdmin` alongside the existing `alias`, `name` and `email`. The change is additive; the oid is still never returned. `provisioned` is `false` only on the request that created the account, which drives the first-scan welcome state (§14.8), and `isAdmin` reports whether the caller's address is in `ACCOUNT_ADMIN_EMAILS` so the client can show admin affordances only to administrators. `accountCreatedAt` is written into `library.json` settings by `ensureAccount` and is not part of the response.
 
 ### 14.7 Abuse controls
 
@@ -369,10 +373,13 @@ Automating the invitation with Graph `POST /v1.0/invites` is deferred. It would 
 
 | Setting | Value | Why |
 |---|---|---|
-| Both app registrations | Supported account types = *Accounts in this organizational directory only* | keeps the tenant closed |
-| Both app registrations | *User assignment required: No* | otherwise every invited guest needs a manual assignment first |
-| Both app registrations | Delegated scope on `api://{clientId}` with **tenant-wide admin consent** | an invited guest is consented nothing by default and would fail with `AADSTS65001` on first sign-in |
+| The app registration (per environment) | Supported account types = *Accounts in this organizational directory only* | keeps the tenant closed |
+| The enterprise application | *User assignment required: No* | otherwise every invited guest needs a manual assignment first |
+| The app registration | **No** delegated scope on `api://{clientId}` | the client requests the bare resource URI and the API never inspects `scp`, so there is nothing to consent to (§4) |
+| The app registration | **No** Azure Storage delegated permission | leftover from the rejected OBO design (§13); see §4 |
 | Tenant | Self-service sign-up **off** | see §14.1 |
+
+The earlier version of this table called for a delegated scope on `api://{clientId}` with tenant-wide admin consent, on the assumption that the client and the API were **separate** registrations and that an invited guest would otherwise fail with `AADSTS65001`. Neither holds: the registration is self-calling (§4), and with no declared permission there is nothing consent-gated. The consent requirement is only real if a delegated scope is added later — at which point "My APIs" will not help, because a registration does not list itself; use *APIs my organization uses*, or a Graph `oauth2PermissionGrants` POST.
 
 ### 14.11 Configuration keys
 
