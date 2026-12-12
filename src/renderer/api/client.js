@@ -1,3 +1,19 @@
+/**
+ * An error carrying the API's typed error code.
+ *
+ * `code` is what the UI branches on — notably `AccountNotAllowed`, which means
+ * the caller is signed in but has not been approved yet, and must render the
+ * pending screen rather than a generic error.
+ */
+export class ApiError extends Error {
+  constructor(message, status, code) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
 class EurydiceApiClient {
   constructor() {
     this.accessToken = null
@@ -207,14 +223,49 @@ class EurydiceApiClient {
     }
 
     if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      let message = ''
-      try {
-        message = JSON.parse(body).message || ''
-      } catch {
-        message = body.slice(0, 200)
-      }
-      throw new Error(message || `API error: ${response.status}`)
+      throw await this.toApiError(response)
+    }
+
+    if (response.status === 204) return null
+    return response.json()
+  }
+
+  async toApiError(response) {
+    const body = await response.text().catch(() => '')
+    let message = ''
+    let code = ''
+    try {
+      const parsed = JSON.parse(body)
+      message = parsed.message || ''
+      code = parsed.error || ''
+    } catch {
+      message = body.slice(0, 200)
+    }
+    return new ApiError(message || `API error: ${response.status}`, response.status, code)
+  }
+
+  /**
+   * Fetch for the endpoints that are deliberately unauthenticated.
+   *
+   * The access-request routes must work for someone who cannot sign in yet, so
+   * no token is acquired and no Authorization header is sent.
+   */
+  async fetchPublic(endpoint, options = {}) {
+    const url = `${this.apiBaseUrl}${endpoint}`
+    const headers = { 'Content-Type': 'application/json', ...options.headers }
+
+    let response
+    try {
+      response = await fetch(url, { ...options, headers })
+    } catch (error) {
+      throw new Error(
+        `Network error contacting ${url}: ${error.message}. ` +
+          'Is the API server running? (cd api; npm run dev)'
+      )
+    }
+
+    if (!response.ok) {
+      throw await this.toApiError(response)
     }
 
     if (response.status === 204) return null
@@ -303,6 +354,34 @@ class EurydiceApiClient {
   async getAudioUrl(trackId) {
     const data = await this.fetch(`/api/audio/${trackId}/url`)
     return { url: data.url, expiresAt: data.expiresAt }
+  }
+
+  async requestAccess(email, note) {
+    return this.fetchPublic('/api/access-requests', {
+      method: 'POST',
+      body: JSON.stringify({ email, note }),
+    })
+  }
+
+  async getAccessRequestStatus(id) {
+    return this.fetchPublic(`/api/access-requests/${encodeURIComponent(id)}`)
+  }
+
+  async getAccessRequests() {
+    const data = await this.fetch('/api/admin/access-requests')
+    return data.requests
+  }
+
+  async approveAccessRequest(id) {
+    return this.fetch(`/api/admin/access-requests/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+    })
+  }
+
+  async rejectAccessRequest(id) {
+    return this.fetch(`/api/admin/access-requests/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+    })
   }
 
   getAccount() {

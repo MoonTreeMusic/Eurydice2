@@ -5,12 +5,16 @@ import helmet from 'helmet'
 import morgan from 'morgan'
 import { config, validateConfig } from './config/index.js'
 import { authMiddleware } from './middleware/auth.js'
+import { accessGate, isAdminAddress, requireAdmin } from './middleware/access.js'
 import { userKey } from './middleware/keys.js'
 import { hydrateSecrets, describeSecretFailure } from './services/secrets.js'
+import { ensureAccount } from './services/blobStorage.js'
 import { rateLimit } from 'express-rate-limit'
 import libraryRoutes from './routes/library.js'
 import playlistRoutes from './routes/playlists.js'
 import audioRoutes from './routes/audio.js'
+import accessRequestRoutes from './routes/accessRequests.js'
+import adminRoutes from './routes/admin.js'
 
 const app = express()
 
@@ -33,6 +37,10 @@ const tooManyRequests = (_req: Request, res: Response) => {
     statusCode: 429,
   })
 }
+
+// Mounted ahead of the global limiter and the global body parser so the route
+// keeps its own tighter limits and its own 4KB body cap (DESIGN.md §14.7).
+app.use('/api/access-requests', accessRequestRoutes)
 
 // Unauthenticated flood protection, keyed on the caller's IP. This runs before
 // the body parser so a flood of large payloads is rejected without being read.
@@ -57,6 +65,7 @@ app.get('/health', (_req, res) => {
 app.get(
   '/api/me',
   authMiddleware,
+  accessGate,
   rateLimit({
     windowMs: 60 * 1000,
     limit: 300,
@@ -65,12 +74,27 @@ app.get(
     legacyHeaders: false,
     handler: tooManyRequests,
   }),
-  (req, res) => {
-    res.json({
-      alias: req.user!.alias,
-      name: req.user!.name ?? null,
-      email: req.user!.email ?? null,
-    })
+  async (req, res) => {
+    const alias = req.user!.alias
+    try {
+      const { created } = await ensureAccount(alias, req.user!.accessToken)
+      res.json({
+        alias,
+        name: req.user!.name ?? null,
+        email: req.user!.email ?? null,
+        // False only on the request that provisioned the account, which drives
+        // the first-scan welcome state (DESIGN.md §14.8).
+        provisioned: !created,
+        isAdmin: isAdminAddress(req.user!.email),
+      })
+    } catch (error) {
+      console.error('Could not provision account:', (error as Error).message)
+      res.status(500).json({
+        error: 'InternalServerError',
+        message: 'Could not provision the account',
+        statusCode: 500,
+      })
+    }
   }
 )
 
@@ -80,6 +104,7 @@ app.get(
 app.use(
   '/api/library',
   authMiddleware,
+  accessGate,
   rateLimit({
     windowMs: 60 * 1000,
     limit: 300,
@@ -93,6 +118,7 @@ app.use(
 app.use(
   '/api/playlists',
   authMiddleware,
+  accessGate,
   rateLimit({
     windowMs: 60 * 1000,
     limit: 300,
@@ -106,6 +132,7 @@ app.use(
 app.use(
   '/api/audio',
   authMiddleware,
+  accessGate,
   rateLimit({
     windowMs: 60 * 1000,
     limit: 6000,
@@ -116,6 +143,11 @@ app.use(
   }),
   audioRoutes
 )
+
+// Admin routes deliberately sit *outside* the access gate: an administrator who
+// is not yet approved themselves must still be able to approve the first
+// request, otherwise the system can never be bootstrapped.
+app.use('/api/admin', authMiddleware, requireAdmin, adminRoutes)
 
 app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Unhandled error:', err)
@@ -159,6 +191,12 @@ async function start(): Promise<void> {
     aliasPepper: config.auth.aliasPepper ? '(set)' : '(MISSING)',
     managedIdentity: config.azure.managedIdentityClientId ? '(set)' : '(none)',
     storageAccountKey: config.azure.storageAccountKey ? '(set)' : '(none)',
+  })
+
+  console.log('[Config] Account model:', {
+    accessRequests: config.account.requestEnabled ? 'enabled' : 'disabled (access gate off)',
+    admins: config.account.adminEmails.length,
+    allowlisted: config.account.allowlist.length,
   })
 
   app.listen(config.port, () => {

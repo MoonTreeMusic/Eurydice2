@@ -5,10 +5,10 @@ export const VIEWS = [
   { id: 'playlists', label: 'Playlists' },
 ]
 
-export function ViewTabs({ view, onChange }) {
+export function ViewTabs({ view, onChange, views = VIEWS }) {
   return (
     <div className="view-tabs" role="tablist">
-      {VIEWS.map((v) => (
+      {views.map((v) => (
         <button
           key={v.id}
           type="button"
