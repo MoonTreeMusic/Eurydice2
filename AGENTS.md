@@ -8,6 +8,15 @@
 - Keep open issues and known gaps — those are current state.
 - Do not restate historical facts that the code already expresses (which files exist, how a feature was named before).
 
+## Azure changes
+The tenant, the subscriptions and the storage accounts are **the user's**, not yours.
+- **Ask before you write to Azure.** App settings, role assignments, app registrations, consent grants, storage containers, deployments — every one of them needs the user's explicit go-ahead first.
+- This applies even when the change is obviously required, was implied by an earlier instruction, or mirrors something you already did elsewhere.
+- **Read-only inspection is fine and encouraged** — `az webapp show`, `az role assignment list`, `az storage container list`, Graph `GET`s. That is how problems get diagnosed.
+- Anything that writes — `az ... set|update|create|delete`, Graph `PATCH`/`POST`/`DELETE` — needs a yes first.
+- Before asking, say what you would change, which resources it touches, and why. Then wait for the answer.
+- If a write is approved for one resource, that is not approval for the next one.
+
 ## Project Structure
 - **Electron + React** desktop music player
 - **Frontend**: `src/renderer/` (Vite + React)

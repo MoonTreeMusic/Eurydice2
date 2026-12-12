@@ -1,10 +1,34 @@
 import ffmpeg from 'fluent-ffmpeg'
+import fs from 'fs'
 import { config } from '../config/index.js'
 
 // An explicit FFPROBE_PATH overrides PATH lookup; otherwise leave fluent-ffmpeg
 // to resolve "ffprobe" from PATH as it normally would.
-if (config.ffprobe.path.includes('/') || config.ffprobe.path.includes('\\')) {
+const hasExplicitPath = config.ffprobe.path.includes('/') || config.ffprobe.path.includes('\\')
+
+if (hasExplicitPath) {
   ffmpeg.setFfprobePath(config.ffprobe.path)
+}
+
+let executableChecked = false
+
+/**
+ * Makes sure the deployed ffprobe can be executed.
+ *
+ * The deployment artifact is unzipped by the platform, which does not always
+ * restore the Unix permission bits, so a binary that was executable in the zip
+ * can arrive without the execute bit.
+ */
+function ensureExecutable(path: string): void {
+  if (executableChecked) return
+  executableChecked = true
+
+  try {
+    fs.chmodSync(path, 0o755)
+  } catch {
+    // The file may not be there, or the filesystem may not support it. The
+    // ffprobe call reports the real failure.
+  }
 }
 
 export interface FfprobeMetadata {
@@ -17,6 +41,10 @@ export interface FfprobeMetadata {
 
 export function ffprobePromisified(filePath: string): Promise<FfprobeMetadata> {
   return new Promise((resolve, reject) => {
+    if (hasExplicitPath) {
+      ensureExecutable(config.ffprobe.path)
+    }
+
     ffmpeg.ffprobe(filePath, (err, metadata) => {
       if (err) {
         reject(err)

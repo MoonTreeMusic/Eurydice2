@@ -149,6 +149,9 @@ export default function App() {
 
         const result = await apiClient.scanFolder(filesData)
         setLibraryTracks(result.tracks)
+        if (result.errors && result.errors.length > 0) {
+          alert('Some files could not be added:\n' + result.errors.join('\n'))
+        }
       } catch (error) {
         console.error('Scan failed:', error)
         alert('Scan failed: ' + error.message)

@@ -63,6 +63,18 @@ router.post('/scan', scanLimiter, async (req: Request, res: Response) => {
     }))
 
     const result = await scanFolder(alias, userAccessToken, validatedFiles)
+
+    // Every file failed: that is a failure, not an empty library. Answering
+    // 200 with zero tracks left the user with no way to tell the difference.
+    if (result.count === 0 && result.errors.length > 0) {
+      res.status(500).json({
+        error: 'ScanFailed',
+        message: `No tracks could be added: ${result.errors.join('; ')}`,
+        statusCode: 500,
+      })
+      return
+    }
+
     res.json(result)
   } catch (error) {
     console.error('Error scanning folder:', error)

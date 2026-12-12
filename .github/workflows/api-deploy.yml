@@ -40,5 +40,10 @@ jobs:
       - name: Run linter
         run: npm run lint
 
+      # The deploy workflow runs this same build to produce the artifact, so a
+      # type error has to fail here rather than in the deploy job.
+      - name: Build
+        run: npm run build
+
       - name: Run tests
         run: npm run test
