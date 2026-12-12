@@ -33,7 +33,15 @@ export default function App() {
     setLoginError(null)
     const success = await login()
     if (!success) {
-      setLoginError('Login failed. Please check your Azure configuration and try again.')
+      const reason = apiClient.lastLoginError
+      const detail = reason
+        ? [reason.errorCode, reason.errorMessage || reason.message].filter(Boolean).join(' — ')
+        : ''
+      setLoginError(
+        detail
+          ? `Login failed: ${detail}`
+          : 'Login failed. Please check your Azure configuration and try again.'
+      )
     }
   }, [login])
 

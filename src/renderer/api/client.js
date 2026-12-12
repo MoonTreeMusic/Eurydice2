@@ -14,6 +14,19 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Whether this window is the sign-in popup opened by MSAL.
+ *
+ * MSAL's popup flow works by the *opener* polling the popup's URL for the
+ * authorization response and then redeeming it. The popup page must therefore
+ * leave the response in its URL and must not process it itself — calling
+ * `handleRedirectPromise()` in the popup strips the `?code=` before the opener
+ * has read it.
+ */
+function isPopupWindow() {
+  return typeof window !== 'undefined' && !!window.opener
+}
+
 class EurydiceApiClient {
   constructor() {
     this.accessToken = null
@@ -59,19 +72,16 @@ class EurydiceApiClient {
         })
         await instance.initialize()
 
-        // The sign-in popup navigates back to this page carrying the auth
-        // response. MSAL only relays it to the opener once the response has
-        // been processed *here*, so this has to run before anything tries to
-        // acquire a token — otherwise the opener waits forever and the login
-        // fails with no obvious cause.
-        const response = await instance.handleRedirectPromise().catch((error) => {
-          console.error('[Auth] Could not handle the redirect response:', error)
-          return null
-        })
-
-        // In the popup window the response has now been relayed to the opener.
-        // Acquiring a token here as well would open a nested popup.
-        this.handledRedirect = !!response
+        // A redirect lands back on this page with the auth response in its URL.
+        // Only the main window handles it: in the popup the response belongs to
+        // the opener, which polls for it and redeems it.
+        if (!isPopupWindow()) {
+          const response = await instance.handleRedirectPromise().catch((error) => {
+            console.error('[Auth] Could not handle the redirect response:', error)
+            return null
+          })
+          this.handledRedirect = !!response
+        }
 
         this.msalInstance = instance
         return instance
@@ -89,7 +99,7 @@ class EurydiceApiClient {
 
     const msal = await this.getMsal()
 
-    if (this.handledRedirect) {
+    if (this.handledRedirect || isPopupWindow()) {
       return
     }
 
@@ -123,6 +133,10 @@ class EurydiceApiClient {
       return await this.acquireToken()
     } catch (error) {
       console.error('Login failed:', error)
+      // Keep the reason: the generic "check your Azure configuration" message
+      // hides whether the popup was blocked, the flow was cancelled, or the
+      // token request itself failed.
+      this.lastLoginError = error
       return false
     }
   }
