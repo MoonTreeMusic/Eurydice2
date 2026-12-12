@@ -78,7 +78,7 @@ export function loadConfig(): Config {
       // rather than locking everyone out of their own library.
       requestEnabled: process.env.ACCESS_REQUEST_ENABLED === 'true',
     },
-    maxRequestBodySize: process.env.MAX_REQUEST_BODY_SIZE || '32mb',
+    maxRequestBodySize: process.env.MAX_REQUEST_BODY_SIZE || '30mb',
     ffprobe: {
       path: process.env.FFPROBE_PATH || 'ffprobe',
     },

@@ -46,8 +46,8 @@ cd api; npm run test   # Vitest
 | `AZURE_STORAGE_ACCOUNT_KEY` | Used **only** to sign SAS URLs (see "Storage" below). |
 | `AZURE_API_AUDIENCE` | Must be `api://<client-id>`; clients request this exact scope. |
 | `AZURE_API_ISSUER` | `https://login.microsoftonline.com/{tenant}/v2.0`. The literal placeholder `your_tenant` silently rejects every token. |
-| `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. |
-| `MAX_REQUEST_BODY_SIZE` | Defaults to `32mb` (the App Service cap). Raise locally while the scan endpoint still sends base64 payloads. |
+| `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. **Neither deployed app sets it**, so a packaged Electron app (which loads over `file://` and sends `Origin: null`) is blocked — see DESIGN.md §2.2 row 7. |
+| `MAX_REQUEST_BODY_SIZE` | Defaults to `30mb` (the App Service cap). Raise locally while the scan endpoint still sends base64 payloads. |
 
 ## Authentication
 - **User sign-in only** — MSAL in the renderer (system browser popup). The device-code path and `src/main/certAuth.js` were removed.

@@ -52,7 +52,7 @@ describe('API Config', () => {
     delete process.env.MAX_REQUEST_BODY_SIZE
 
     try {
-      expect(loadConfig().maxRequestBodySize).toBe('32mb')
+      expect(loadConfig().maxRequestBodySize).toBe('30mb')
     } finally {
       if (original === undefined) {
         delete process.env.MAX_REQUEST_BODY_SIZE
