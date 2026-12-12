@@ -1,7 +1,8 @@
 import type { Track, Playlist, PlaylistWithTracks } from '../types.js'
 import { getLibrary, saveLibrary, uploadTrackFile, deleteTrackFile } from './blobStorage.js'
 import { ffprobePromisified } from './ffprobe.js'
-import { sanitizeFilename } from './filenames.js'
+import { fileExtension, sanitizeDisplayFilename } from './filenames.js'
+import { mintPlaylistId, mintTrackId } from './ulid.js'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
@@ -23,74 +24,92 @@ function sortTracks(tracks: Track[]): Track[] {
   })
 }
 
-export async function scanFolder(
+/**
+ * Stores one uploaded file as a track.
+ *
+ * The bytes have already been checked against the size limit by the route.
+ * Metadata is read with ffprobe; if that fails the track is still stored, with
+ * the filename as its title, because a file the server cannot read the tags of
+ * is still a file the user wants in their library.
+ */
+export async function uploadTrack(
   alias: string,
   userAccessToken: string,
-  files: { filename: string; data: Buffer }[],
-  onProgress?: (current: number, total: number) => void
-): Promise<{ count: number; tracks: Track[]; errors: string[] }> {
+  filename: string,
+  mimeType: string,
+  data: Buffer
+): Promise<{ track: Track; metadataFound: boolean }> {
   const library = await getLibrary(alias, userAccessToken)
-  let count = 0
-  const errors: string[] = []
-  const tempDir = os.tmpdir()
 
-  for (let i = 0; i < files.length; i++) {
-    const { data } = files[i]
-    // The filename comes from the client and is untrusted: it may contain
-    // directory separators, control characters or be long enough to break the
-    // path. It is sanitized before it is used in a path or written to a log.
-    const filename = sanitizeFilename(files[i].filename)
+  // The filename comes from the client and is untrusted. It never reaches a
+  // blob path — the path is built from the track id alone — but it is kept as
+  // metadata, so control characters are stripped from it.
+  const originalFilename = sanitizeDisplayFilename(filename)
 
-    try {
-      const tempFilePath = path.join(tempDir, `eurydice_${Date.now()}_${filename}`)
-      fs.writeFileSync(tempFilePath, data)
+  // A file uploaded again under the same name replaces the track that was
+  // there, rather than appearing twice in the library.
+  const existing = library.tracks.find((t) => t.originalFilename === originalFilename)
+  const trackId = existing ? existing.id : mintTrackId()
 
-      const metadata = await ffprobePromisified(tempFilePath)
-      const trackId = library.nextId++
+  const tempFilePath = path.join(
+    os.tmpdir(),
+    `eurydice_${trackId}${fileExtension(originalFilename)}`
+  )
+  fs.writeFileSync(tempFilePath, data)
 
-      const blobPath = await uploadTrackFile(alias, trackId, filename, data, userAccessToken)
+  let title = ''
+  let artist = 'Unknown Artist'
+  let album = 'Unknown Album'
+  let trackNumber = 0
+  let duration = 0
+  let metadataFound = false
 
-      const track: Track = {
-        id: trackId,
-        path: blobPath,
-        title: metadata.title || filename.replace(/\.[^/.]+$/, ''),
-        artist: metadata.artist,
-        album: metadata.album,
-        trackNumber: metadata.trackNumber,
-        duration: metadata.duration,
-        scannedAt: Date.now(),
-      }
+  try {
+    const metadata = await ffprobePromisified(tempFilePath)
+    title = metadata.title
+    artist = metadata.artist
+    album = metadata.album
+    trackNumber = metadata.trackNumber
+    duration = metadata.duration
+    metadataFound = true
+  } catch (error) {
+    console.error('Could not read metadata from:', originalFilename, error)
+  } finally {
+    fs.unlinkSync(tempFilePath)
+  }
 
-      const existingIdx = library.tracks.findIndex((t) => t.path === blobPath)
-      if (existingIdx >= 0) {
-        library.tracks[existingIdx] = { ...library.tracks[existingIdx], ...track }
-      } else {
-        library.tracks.push(track)
-      }
+  const blobPath = await uploadTrackFile(alias, trackId, mimeType, data, userAccessToken)
 
-      count++
+  const track: Track = {
+    id: trackId,
+    path: blobPath,
+    originalFilename,
+    mimeType,
+    title: title || originalFilename.replace(/\.[^/.]+$/, '') || 'Untitled',
+    artist,
+    album,
+    trackNumber,
+    duration,
+    scannedAt: Date.now(),
+  }
 
-      fs.unlinkSync(tempFilePath)
-    } catch (error) {
-      console.error('Error processing file:', filename, error)
-      // The reason is collected as well as logged. A server without ffprobe
-      // failed every file, and the scan still answered "zero tracks", which
-      // looked exactly like a library with no music in it.
-      const message = (error as Error).message || 'Unknown error'
-      if (!errors.includes(message)) {
-        errors.push(message)
-      }
-    }
-
-    onProgress?.(i + 1, files.length)
+  const existingIdx = library.tracks.findIndex((t) => t.id === trackId)
+  if (existingIdx >= 0) {
+    library.tracks[existingIdx] = track
+  } else {
+    library.tracks.push(track)
   }
 
   await saveLibrary(alias, library, userAccessToken)
 
-  return { count, tracks: sortTracks(library.tracks), errors }
+  return { track, metadataFound }
 }
 
-export async function deleteTrack(alias: string, userAccessToken: string, trackId: number): Promise<{ removed: number }> {
+export async function deleteTrack(
+  alias: string,
+  userAccessToken: string,
+  trackId: string
+): Promise<{ removed: number }> {
   const library = await getLibrary(alias, userAccessToken)
   const track = library.tracks.find((t) => t.id === trackId)
 
@@ -135,7 +154,7 @@ export async function setSetting(
 export async function getAllPlaylists(
   alias: string,
   userAccessToken: string
-): Promise<{ id: number; name: string; trackCount: number; createdAt: number }[]> {
+): Promise<{ id: string; name: string; trackCount: number; createdAt: number }[]> {
   const library = await getLibrary(alias, userAccessToken)
   return library.playlists.map((p) => ({
     id: p.id,
@@ -148,7 +167,7 @@ export async function getAllPlaylists(
 export async function getPlaylistWithTracks(
   alias: string,
   userAccessToken: string,
-  playlistId: number
+  playlistId: string
 ): Promise<PlaylistWithTracks | null> {
   const library = await getLibrary(alias, userAccessToken)
   const playlist = library.playlists.find((p) => p.id === playlistId)
@@ -168,11 +187,11 @@ export async function createPlaylist(
   alias: string,
   userAccessToken: string,
   name: string
-): Promise<{ id: number; name: string; trackCount: number; createdAt: number }> {
+): Promise<{ id: string; name: string; trackCount: number; createdAt: number }> {
   const library = await getLibrary(alias, userAccessToken)
 
   const playlist: Playlist = {
-    id: library.nextPlaylistId++,
+    id: mintPlaylistId(),
     name: name.trim() || 'New Playlist',
     trackIds: [],
     createdAt: Date.now(),
@@ -192,7 +211,7 @@ export async function createPlaylist(
 export async function renamePlaylist(
   alias: string,
   userAccessToken: string,
-  playlistId: number,
+  playlistId: string,
   name: string
 ): Promise<PlaylistWithTracks | null> {
   const library = await getLibrary(alias, userAccessToken)
@@ -212,7 +231,7 @@ export async function renamePlaylist(
   return { ...playlist, tracks }
 }
 
-export async function deletePlaylist(alias: string, userAccessToken: string, playlistId: number): Promise<void> {
+export async function deletePlaylist(alias: string, userAccessToken: string, playlistId: string): Promise<void> {
   const library = await getLibrary(alias, userAccessToken)
   library.playlists = library.playlists.filter((p) => p.id !== playlistId)
   await saveLibrary(alias, library, userAccessToken)
@@ -221,8 +240,8 @@ export async function deletePlaylist(alias: string, userAccessToken: string, pla
 export async function addTrackToPlaylist(
   alias: string,
   userAccessToken: string,
-  playlistId: number,
-  trackId: number
+  playlistId: string,
+  trackId: string
 ): Promise<PlaylistWithTracks | null> {
   const library = await getLibrary(alias, userAccessToken)
   const playlist = library.playlists.find((p) => p.id === playlistId)
@@ -246,8 +265,8 @@ export async function addTrackToPlaylist(
 export async function removeTrackFromPlaylist(
   alias: string,
   userAccessToken: string,
-  playlistId: number,
-  trackId: number
+  playlistId: string,
+  trackId: string
 ): Promise<PlaylistWithTracks | null> {
   const library = await getLibrary(alias, userAccessToken)
   const playlist = library.playlists.find((p) => p.id === playlistId)
@@ -269,8 +288,8 @@ export async function removeTrackFromPlaylist(
 export async function reorderPlaylistTracks(
   alias: string,
   userAccessToken: string,
-  playlistId: number,
-  trackIds: number[]
+  playlistId: string,
+  trackIds: string[]
 ): Promise<PlaylistWithTracks | null> {
   const library = await getLibrary(alias, userAccessToken)
   const playlist = library.playlists.find((p) => p.id === playlistId)
@@ -292,7 +311,7 @@ export async function reorderPlaylistTracks(
 export async function getTrackById(
   alias: string,
   userAccessToken: string,
-  trackId: number
+  trackId: string
 ): Promise<Track | null> {
   const library = await getLibrary(alias, userAccessToken)
   return library.tracks.find((t) => t.id === trackId) || null

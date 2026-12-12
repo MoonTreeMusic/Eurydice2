@@ -86,6 +86,10 @@ app.get(
         // the first-scan welcome state (DESIGN.md §14.8).
         provisioned: !created,
         isAdmin: isAdminAddress(req.user!.email),
+        // What the client may upload. Knowing these up front means a file that
+        // is too large or of an unsupported type is never sent at all.
+        maxUploadBytes: config.upload.maxBytes,
+        allowedExtensions: Object.keys(config.upload.mimeTypes),
       })
     } catch (error) {
       console.error('Could not provision account:', (error as Error).message)

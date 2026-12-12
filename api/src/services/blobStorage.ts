@@ -8,7 +8,6 @@ import {
 import type { TokenCredential } from '@azure/core-auth'
 import { OnBehalfOfCredential, ManagedIdentityCredential } from '@azure/identity'
 import { config } from '../config/index.js'
-import { sanitizeFilename } from './filenames.js'
 import type { Library } from '../types.js'
 
 function getBlobServiceUrl(): string {
@@ -199,8 +198,6 @@ export async function getLibrary(alias: string, userAccessToken: string): Promis
         tracks: [],
         playlists: [],
         settings: {},
-        nextId: 1,
-        nextPlaylistId: 1,
       }
     }
     throw error
@@ -237,8 +234,6 @@ export async function ensureAccount(
     tracks: [],
     playlists: [],
     settings: { accountCreatedAt: Date.now(), schemaVersion: 1 },
-    nextId: 1,
-    nextPlaylistId: 1,
   }
 
   const content = JSON.stringify(library, null, 2)
@@ -247,20 +242,29 @@ export async function ensureAccount(
   return { created: true }
 }
 
+/**
+ * Stores a track's audio.
+ *
+ * The blob path is server-controlled: the track id and a fixed name, never the
+ * filename the client sent. The original filename is metadata on the track
+ * instead, so a hostile name cannot reach a blob path at all.
+ */
 export async function uploadTrackFile(
   alias: string,
-  trackId: number,
-  filename: string,
+  trackId: string,
+  mimeType: string,
   data: Buffer,
   userAccessToken: string
 ): Promise<string> {
   const containerClient = await ensureUserContainer(alias, userAccessToken)
-  // Sanitize again at the boundary so no caller can write a blob outside the
-  // expected prefix.
-  const blobPath = `tracks/${trackId}_${sanitizeFilename(filename)}`
+  const blobPath = `tracks/${trackId}/audio`
   const blobClient = containerClient.getBlockBlobClient(blobPath)
 
-  await blobClient.upload(data, data.length)
+  // The content type is set on the blob, so the browser knows what it is
+  // playing without having to guess from the bytes.
+  await blobClient.upload(data, data.length, {
+    blobHTTPHeaders: { blobContentType: mimeType },
+  })
 
   return blobPath
 }
