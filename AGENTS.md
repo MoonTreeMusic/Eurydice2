@@ -52,14 +52,14 @@ cd api; npm run test   # Vitest
 | `AZURE_ALIAS_PEPPER` | HMAC key for mapping an Entra oid to an opaque alias. **Must be identical across environments serving the same users, and must not be derived from the storage account key.** |
 | `AZURE_MI_CLIENT_ID` | Client id of the user-assigned managed identity. Enables blob data operations via Entra RBAC. |
 | `AZURE_STORAGE_ACCOUNT_KEY` | Used **only** to sign SAS URLs (see "Storage" below). |
-| `AZURE_API_AUDIENCE` | Must be `api://<client-id>`; clients request this exact scope. |
+| `AZURE_API_AUDIENCE` | Must be `api://<client-id>`; this is the token's audience. The client derives its scope from it as `<audience>/.default`. |
 | `AZURE_API_ISSUER` | `https://login.microsoftonline.com/{tenant}/v2.0`. The literal placeholder `your_tenant` silently rejects every token. |
 | `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. **Neither deployed app sets it**, so a packaged Electron app (which loads over `file://` and sends `Origin: null`) is blocked — see DESIGN.md §2.2. |
 | `MAX_REQUEST_BODY_SIZE` | Defaults to `30mb` (the App Service cap). Raise locally while the scan endpoint still sends base64 payloads. |
 
 ## Authentication
 - **User sign-in only** — MSAL in the renderer (system browser popup).
-- The client requests the scope **`api://<client-id>/.default`** (i.e. `VITE_AZURE_API_AUDIENCE`). A bare `<client-id>/.default` produces a token the API rejects.
+- The client requests the scope **`api://<client-id>/.default`**, derived from `VITE_AZURE_API_AUDIENCE` by the API client. The audience itself (`api://<client-id>`) is **not** a valid scope: Entra reads the resource as `api:/` and answers `AADSTS500011`. The registration must expose a delegated scope (`access-as-user`) against its own resource, with tenant-wide admin consent.
 - The API **rejects application tokens** (`appid` present or `idtyp === 'app'`) — they would share one storage namespace.
 - The API accepts both the v2.0 and v1.0 (`sts.windows.net/{tenant}/`) issuers.
 - `GET /api/me` returns `{ alias, name, email }`.

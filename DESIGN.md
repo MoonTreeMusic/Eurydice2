@@ -84,7 +84,9 @@ Verified 2026-12-12 against the code on `main` and the live App Service settings
 
 **Required Entra setup** — **one app registration per environment serves as both the MSAL client and the API resource**: `VITE_AZURE_CLIENT_ID` and `AZURE_CLIENT_ID` are the same GUID, and the audience is `api://{thatGuid}` (§13). Redirect URIs for `http://localhost:5173` (dev), `eurydice://auth` (packaged desktop), and `msauth://<bundle-id>://auth` (mobile), plus the registered iOS bundle id / Android package.
 
-The client requests the **bare resource URI**, not a named scope: `src/renderer/api/client.js` builds `scopes: [VITE_AZURE_API_AUDIENCE]`, which resolves to every statically configured delegated permission on the resource. **No delegated scope is declared, and none is needed** — the API validates the signature, `aud`, `iss` and the algorithm and rejects app tokens, but never inspects `scp` (`api/src/middleware/auth.ts`), so a token with the right audience and no scopes is accepted. There is therefore nothing for admin consent to grant, and "My APIs" lists nothing because a registration does not list itself.
+The client requests the resource's **default scope set**: `src/renderer/api/client.js` builds `scopes: [<audience>/.default]`. A bare resource URI is not a valid scope — Entra splits it at the second slash, reads the resource as `api:/` and the remainder as a scope name, and answers `AADSTS500011` because no resource principal called `api:/` exists. The scope therefore has to name a permission on the resource, and `.default` resolves to the delegated permissions the client has configured against that resource: `access-as-user` (§14.10).
+
+The API itself never inspects `scp` (`api/src/middleware/auth.ts`) — it validates the signature, `aud`, `iss` and the algorithm and rejects app tokens — so it accepts a token with the right audience whatever scope it carries. The scope matters to Entra, not to the API.
 
 **The Azure Storage delegated permission must not be granted** under the current storage model. Granting it would give the app a standing, tenant-wide delegated grant to Storage on behalf of every signed-in user, for a code path that stays dead while the managed identity or the account key is configured.
 
@@ -346,11 +348,12 @@ Automating the invitation with Graph `POST /v1.0/invites` is deferred. It would 
 |---|---|---|
 | The app registration (per environment) | Supported account types = *Accounts in this organizational directory only* | keeps the tenant closed |
 | The enterprise application | *User assignment required: No* | otherwise every invited guest needs a manual assignment first |
-| The app registration | **No** delegated scope on `api://{clientId}` | the client requests the bare resource URI and the API never inspects `scp`, so there is nothing to consent to (§4) |
+| The app registration | Delegated scope `access-as-user` on `api://{clientId}`, configured against its own resource | the client asks for `<audience>/.default`, which resolves to the permissions configured against that resource; without one there is nothing for the scope to resolve to (§4) |
+| The app registration | **Tenant-wide admin consent** for that scope | an invited guest is consented nothing by default and would fail with `AADSTS65001` on first sign-in |
 | The app registration | **No** Azure Storage delegated permission | it would grant standing delegated access to Storage for a code path that stays dead (§4) |
 | Tenant | Self-service sign-up **off** | see §14.1 |
 
-If a delegated scope is ever added, "My APIs" will not list the registration itself — use *APIs my organization uses*, or a Graph `oauth2PermissionGrants` POST.
+The application calls its own API, so the registration has to list its own scope against its own resource. The portal's *My APIs* picker will not list a registration itself — add it with a Graph `PATCH` on `requiredResourceAccess`, or grant the consent with a Graph `POST` on `oauth2PermissionGrants`.
 
 ### 14.11 Configuration keys
 
