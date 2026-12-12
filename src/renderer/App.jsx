@@ -46,6 +46,22 @@ export default function App() {
     }
   }, [login])
 
+  const handleSignOut = useCallback(async () => {
+    await logout()
+    // Everything below the login screen belongs to the account that just left.
+    // Leaving it in place would show the next sign-in the previous user's
+    // library until the first request came back.
+    setMe(null)
+    setProfileError(null)
+    setPendingApproval(false)
+    setLibraryTracks([])
+    setPlaylists([])
+    setActivePlaylist(null)
+    setView('library')
+    setQuery('')
+    player.clearTracks()
+  }, [logout, player])
+
   const askName = useCallback((title, defaultValue = '') => {
     return new Promise((resolve) => {
       promptResolve.current = resolve
@@ -395,7 +411,7 @@ export default function App() {
             You are signed in, but an administrator still has to approve this address before your
             library is created.
           </p>
-          <button className="btn-icon" onClick={logout}>
+          <button className="btn-icon" onClick={handleSignOut}>
             Sign out
           </button>
         </div>
@@ -479,6 +495,9 @@ export default function App() {
               + Scan Folder
             </button>
           )}
+          <button className="btn-icon" onClick={handleSignOut}>
+            Sign out
+          </button>
         </div>
       </header>
 

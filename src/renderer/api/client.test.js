@@ -58,6 +58,38 @@ describe('authenticated fetch', () => {
   })
 })
 
+describe('logout', () => {
+  it('clears the token and the account', async () => {
+    const clearCache = vi.fn()
+    apiClient.accessToken = 'test-token'
+    apiClient.account = { username: 'someone' }
+    apiClient.msalInstance = { clearCache, setActiveAccount: vi.fn() }
+
+    await apiClient.logout()
+
+    expect(apiClient.accessToken).toBeNull()
+    expect(apiClient.account).toBeNull()
+  })
+
+  it('clears the whole cache, not just one account', async () => {
+    // Clearing a single account leaves the account entry in the cache, and the
+    // app then signs itself straight back in on the next start.
+    const clearCache = vi.fn()
+    const setActiveAccount = vi.fn()
+    apiClient.msalInstance = { clearCache, setActiveAccount }
+
+    await apiClient.logout()
+
+    expect(clearCache).toHaveBeenCalledWith()
+    expect(setActiveAccount).toHaveBeenCalledWith(null)
+  })
+
+  it('does not throw when there is no MSAL instance', async () => {
+    apiClient.msalInstance = null
+    await expect(apiClient.logout()).resolves.toBeUndefined()
+  })
+})
+
 describe('unauthenticated fetch', () => {
   it('sends no Authorization header', async () => {
     global.fetch.mockResolvedValue(makeResponse(201, { id: 'req-1', status: 'pending' }))

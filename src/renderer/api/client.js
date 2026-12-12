@@ -204,15 +204,15 @@ class EurydiceApiClient {
 
     if (!msal) return
 
-    const account = msal.getAllAccounts()[0]
-    msal.setActiveAccount(null)
-
-    if (account) {
-      try {
-        await msal.clearCache({ account })
-      } catch (error) {
-        console.error('Failed to clear token cache:', error)
-      }
+    try {
+      // The whole cache is cleared, not just one account's tokens. Clearing an
+      // account leaves the account entry behind, and the app then finds it on
+      // the next start and signs itself straight back in.
+      await msal.clearCache()
+    } catch (error) {
+      console.error('Failed to clear token cache:', error)
+    } finally {
+      msal.setActiveAccount(null)
     }
   }
 
