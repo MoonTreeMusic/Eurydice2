@@ -21,6 +21,7 @@ class EurydiceApiClient {
     this.apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
     this.msalInstance = null
     this.msalReady = null
+    this.handledRedirect = false
   }
 
   get clientId() {
@@ -57,6 +58,21 @@ class EurydiceApiClient {
           },
         })
         await instance.initialize()
+
+        // The sign-in popup navigates back to this page carrying the auth
+        // response. MSAL only relays it to the opener once the response has
+        // been processed *here*, so this has to run before anything tries to
+        // acquire a token — otherwise the opener waits forever and the login
+        // fails with no obvious cause.
+        const response = await instance.handleRedirectPromise().catch((error) => {
+          console.error('[Auth] Could not handle the redirect response:', error)
+          return null
+        })
+
+        // In the popup window the response has now been relayed to the opener.
+        // Acquiring a token here as well would open a nested popup.
+        this.handledRedirect = !!response
+
         this.msalInstance = instance
         return instance
       })()
@@ -72,6 +88,11 @@ class EurydiceApiClient {
     }
 
     const msal = await this.getMsal()
+
+    if (this.handledRedirect) {
+      return
+    }
+
     const accounts = msal.getAllAccounts()
 
     if (accounts.length > 0) {
