@@ -14,6 +14,19 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Whether this window is the sign-in popup opened by MSAL.
+ *
+ * MSAL's popup flow works by the *opener* polling the popup's URL for the
+ * authorization response and then redeeming it. The popup page must therefore
+ * leave the response in its URL and must not process it itself — calling
+ * `handleRedirectPromise()` in the popup strips the `?code=` before the opener
+ * has read it.
+ */
+function isPopupWindow() {
+  return typeof window !== 'undefined' && !!window.opener
+}
+
 class EurydiceApiClient {
   constructor() {
     this.accessToken = null
@@ -21,6 +34,7 @@ class EurydiceApiClient {
     this.apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
     this.msalInstance = null
     this.msalReady = null
+    this.handledRedirect = false
   }
 
   get clientId() {
@@ -32,10 +46,19 @@ class EurydiceApiClient {
   }
 
   // The API validates `aud` against AZURE_API_AUDIENCE (api://<client-id>), so
-  // the scope has to carry that same resource URI. Requesting a bare
-  // "<client-id>/.default" produces a token the API rejects.
-  get apiScope() {
+  // the scope has to carry that same resource URI.
+  get apiAudience() {
     return import.meta.env.VITE_AZURE_API_AUDIENCE || `api://${this.clientId}`
+  }
+
+  // A bare resource URI is not a valid scope. Entra splits it at the second
+  // slash, reads the resource as "api:/" and the rest as a scope name, and
+  // answers AADSTS500011 because no resource principal called "api:/" exists.
+  // The scope has to name a permission on the resource, so ask for the
+  // default set — the delegated permissions configured against this resource.
+  get apiScope() {
+    const audience = this.apiAudience
+    return audience.endsWith('/.default') ? audience : `${audience}/.default`
   }
 
   get redirectUri() {
@@ -57,6 +80,18 @@ class EurydiceApiClient {
           },
         })
         await instance.initialize()
+
+        // A redirect lands back on this page with the auth response in its URL.
+        // Only the main window handles it: in the popup the response belongs to
+        // the opener, which polls for it and redeems it.
+        if (!isPopupWindow()) {
+          const response = await instance.handleRedirectPromise().catch((error) => {
+            console.error('[Auth] Could not handle the redirect response:', error)
+            return null
+          })
+          this.handledRedirect = !!response
+        }
+
         this.msalInstance = instance
         return instance
       })()
@@ -72,6 +107,11 @@ class EurydiceApiClient {
     }
 
     const msal = await this.getMsal()
+
+    if (this.handledRedirect || isPopupWindow()) {
+      return
+    }
+
     const accounts = msal.getAllAccounts()
 
     if (accounts.length > 0) {
@@ -102,6 +142,10 @@ class EurydiceApiClient {
       return await this.acquireToken()
     } catch (error) {
       console.error('Login failed:', error)
+      // Keep the reason: the generic "check your Azure configuration" message
+      // hides whether the popup was blocked, the flow was cancelled, or the
+      // token request itself failed.
+      this.lastLoginError = error
       return false
     }
   }
@@ -219,7 +263,10 @@ class EurydiceApiClient {
 
     if (response.status === 401) {
       this.accessToken = null
-      throw new Error('Token expired or invalid')
+      // Carry the API's reason through. Collapsing every 401 into "token
+      // expired or invalid" hid the difference between an expired token, a
+      // rejected audience and a token the API refuses to accept at all.
+      throw await this.toApiError(response)
     }
 
     if (!response.ok) {
