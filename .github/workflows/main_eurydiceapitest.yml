@@ -40,8 +40,8 @@ jobs:
       # build for a zip deployment, and without node_modules the app cannot
       # even resolve express.
       # The deployed app extracts track metadata with ffprobe, and the App
-      # Service images do not ship ffmpeg. Without it a scan returns zero
-      # tracks and no error, so the binary travels in the artifact.
+      # Service images do not ship ffmpeg. Without it a track has no artist or
+      # album, so the binary travels in the artifact.
       - name: Assemble deployment artifact
         env:
           FFPROBE_VERSION: '6.0.1'
