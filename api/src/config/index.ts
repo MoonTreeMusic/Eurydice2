@@ -25,12 +25,58 @@ export interface Config {
     requestEnabled: boolean
   }
   maxRequestBodySize: string
+  upload: {
+    maxBytes: number
+    mimeTypes: Record<string, string>
+  }
   ffprobe: {
     path: string
   }
 }
 
 const DEFAULT_CORS_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173']
+
+/**
+ * The audio formats the app accepts, and the content type each is stored as.
+ *
+ * The client filters its file picker with the same list and the server checks
+ * it again: the client is not trusted to have done so. The content type comes
+ * from the extension rather than from the client, because the body is sent as
+ * raw bytes and carries no type of its own.
+ */
+const UPLOAD_MIME_TYPES: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.flac': 'audio/flac',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.opus': 'audio/opus',
+  '.wma': 'audio/x-ms-wma',
+  '.webm': 'audio/webm',
+}
+
+/**
+ * Parses a size such as `30mb` into bytes.
+ *
+ * The request body limit is configured as a string because that is what the
+ * body parser takes, but the client needs the number to check a file against
+ * before sending it.
+ */
+function parseSize(value: string): number {
+  const match = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i.exec(value.trim())
+  if (!match) return 0
+
+  const units: Record<string, number> = {
+    b: 1,
+    kb: 1024,
+    mb: 1024 * 1024,
+    gb: 1024 * 1024 * 1024,
+  }
+  const unit = (match[2] || 'b').toLowerCase()
+
+  return Math.floor(parseFloat(match[1]) * (units[unit] ?? 1))
+}
 
 function parseList(value: string | undefined): string[] {
   if (!value) return []
@@ -79,6 +125,10 @@ export function loadConfig(): Config {
       requestEnabled: process.env.ACCESS_REQUEST_ENABLED === 'true',
     },
     maxRequestBodySize: process.env.MAX_REQUEST_BODY_SIZE || '30mb',
+    upload: {
+      maxBytes: parseSize(process.env.MAX_REQUEST_BODY_SIZE || '30mb'),
+      mimeTypes: UPLOAD_MIME_TYPES,
+    },
     ffprobe: {
       path: process.env.FFPROBE_PATH || 'ffprobe',
     },

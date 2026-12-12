@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express'
 import { getTrackById } from '../services/library.js'
 import { getSignedTrackUrl } from '../services/blobStorage.js'
+import { isTrackId } from '../services/ulid.js'
 
 const router = Router()
 
@@ -8,9 +9,9 @@ router.get('/:trackId/url', async (req: Request, res: Response) => {
   try {
     const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
-    const trackId = parseInt(String(req.params.trackId), 10)
+    const trackId = String(req.params.trackId)
 
-    if (isNaN(trackId)) {
+    if (!isTrackId(trackId)) {
       res.status(400).json({
         error: 'BadRequest',
         message: 'Invalid track ID',

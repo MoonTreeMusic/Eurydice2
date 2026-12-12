@@ -64,7 +64,7 @@ cd api; npm run test   # Vitest
 | `AZURE_API_AUDIENCE` | Must be `api://<client-id>`; this is the token's audience. The client derives its scope from it as `<audience>/.default`. |
 | `AZURE_API_ISSUER` | `https://login.microsoftonline.com/{tenant}/v2.0`. The literal placeholder `your_tenant` silently rejects every token. |
 | `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. **Neither deployed app sets it**, so a packaged Electron app (which loads over `file://` and sends `Origin: null`) is blocked — see DESIGN.md §2.2. |
-| `MAX_REQUEST_BODY_SIZE` | Defaults to `30mb` (the App Service cap). Raise locally while the scan endpoint still sends base64 payloads. |
+| `MAX_REQUEST_BODY_SIZE` | Defaults to `30mb` (the App Service cap). It is also the per-file upload limit. Raise it locally while testing large files. |
 
 ## Authentication
 - **User sign-in only** — MSAL in the renderer (system browser popup).
@@ -109,7 +109,7 @@ FFPROBE_PATH=C:\path\to\ffprobe.exe
 | `Public access not permitted` | Remove `access: 'container'` when creating containers |
 | `BlobNotFound` | Check `error.code === 'BlobNotFound'`, not message |
 | `Cannot find ffprobe` | Set `FFPROBE_PATH` in `api/.env` |
-| Scan returns 0 tracks | ffprobe is missing on the server - check `services/library.ts` swallows the error |
+| A track has no artist or album | ffprobe is missing on the server, or the file carries no tags - `services/library.ts` falls back to the filename as the title |
 | API config empty | API server needs `import 'dotenv/config'` at top of index.ts |
 
 ## Production Deployment (Azure App Service)

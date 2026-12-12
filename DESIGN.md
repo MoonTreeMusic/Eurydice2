@@ -19,7 +19,7 @@ Express + TypeScript, `api/src/`. 21 routes: 20 under `/api/*` plus a public `GE
 | Path | Handler | Auth |
 |---|---|---|
 | `/api/me` | GET → `{ alias, name, email, provisioned, isAdmin }` | user |
-| `/api/library/tracks` | GET, POST `scan`, DELETE `tracks/:id` | user + gate |
+| `/api/library/tracks` | GET, PUT (upload one file), DELETE `tracks/:id` | user + gate |
 | `/api/library/settings/:key` | GET, PUT | user + gate |
 | `/api/playlists` | GET, POST, GET/PUT/DELETE `playlists/:id`, POST/DELETE/PUT `playlists/:id/tracks` | user + gate |
 | `/api/audio/:trackId/url` | GET → `{ url, expiresAt }` | user + gate |
@@ -40,9 +40,9 @@ Verified 2026-12-12 against the code on `main` and the live App Service settings
 | Issue | Location | Impact |
 |---|---|---|
 | `CORS_ORIGINS` is not set on either deployed app, so both fall back to the dev origins | `api/src/index.ts:23` | A packaged Electron app loads over `file://` and sends `Origin: null`, which that list cannot match, so the packaged build cannot call the API at all. The dev server is unaffected. |
-| `library.json` is read-modify-written without an ETag | `api/src/services/blobStorage.ts:187` | Two clients writing at once lose one another's changes (P2). The access registry (§14.4) avoids this by using one blob per item. |
-| The deployed artifact ships no ffprobe | `.github/workflows/main_eurydiceapitest.yml` | **closed** — the artifact carries a static ffprobe, and a scan that cannot extract metadata now fails with the reason instead of answering "zero tracks" |
+| `library.json` is read-modify-written without an ETag | `api/src/services/blobStorage.ts:207` | Two clients writing at once lose one another's changes (P2). The access registry (§14.4) avoids this by using one blob per item. |
 | `EurydiceApiProd` is deployed by hand, outside CI | `.github/workflows/` | Its deployed version is untracked. It already carries `ACCESS_REQUEST_ENABLED=true`, which is inert until it is redeployed with the account model. |
+| A library written before resource ids were ULIDs has numeric track ids | `api/src/routes/library.ts` | `DELETE /api/library/tracks/:id` rejects a non-ULID id, so those tracks cannot be deleted. The tracks still play and still list. A library that predates the change has to be re-uploaded or deleted at the storage level. |
 
 ### 2.3 CI/CD
 
@@ -98,20 +98,21 @@ The API itself never inspects `scp` (`api/src/middleware/auth.ts`) — it valida
 1. **The Entra `oid` never leaves the API process.** The API computes
    `userAlias = base32(HMAC-SHA256(pepper, oid)).slice(0, 12)`
    and uses it for container names, logs, and every client-visible surface. The pepper is a dedicated Key Vault secret (`EurydiceAliasPepper`), **independent of the storage account key** so that key rotation cannot change aliases and orphan containers.
-2. **Resource ids become ULIDs**, prefixed `t_` (track) and `p_` (playlist) — e.g. `t_01ARZ3NDEKTSV4RRFFQ69G5FAV`. Opaque, time-sortable, not GUIDs, never rendered. Until then ids are integers (§10).
+2. **Resource ids are ULIDs**, prefixed `t_` (track) and `p_` (playlist) — e.g. `t_01ARZ3NDEKTSV4RRFFQ69G5FAV`. Opaque, time-sortable, not GUIDs, never rendered.
 3. **No client ever receives a storage credential** — only short-lived SAS URLs scoped to a single blob.
 4. **Enforced by test:** authenticate, call every endpoint, and assert no response body, header, or returned URL contains the raw `oid`.
 
-## 6. Storage model (target)
-
-Today the API keeps each user's `library.json` and track blobs in `user-{alias}`, with integer ids and no ETag (§2.1, §2.2). The target adds:
+## 6. Storage model
 
 - **One container per user**, `user-{alias}`, created on demand by the service identity (Storage Blob Data Owner).
-- **Blob layout** `tracks/{trackId}/audio` — server-controlled path; the original filename lives in `library.json` metadata as `originalFilename` and is the title fallback when ffprobe returns nothing.
-- **Metadata** `library.json` per user, written with **ETag / `If-Match`** so concurrent clients cannot clobber each other.
-- **Access** all metadata I/O sits behind a `LibraryRepository` interface; `BlobLibraryRepository` is the only implementation, so a future move to Table Storage or Cosmos DB is a server-side swap that leaves the REST contract and every client untouched.
+- **Blob layout** `tracks/{trackId}/audio` — server-controlled: the track id and a fixed name, never the filename the client sent. The original filename is metadata on the track (`originalFilename`) and is the title fallback when ffprobe returns nothing. The content type comes from the extension rather than from the client, and is stored on the track as `mimeType`.
+- **Metadata** `library.json` per user, read-modify-written with **no ETag** (§2.2).
 - **IDs** ULIDs, minted server-side for now, client-mintable later (§ roadmap P6).
-- **Upload** two-phase: `POST /api/library/uploads` returns a short-lived write SAS; the client PUTs straight to Blob; `POST /api/library/tracks/finalize` runs ffprobe and writes metadata.
+- **Upload** one request per file: `PUT /api/library/tracks?filename=…` carries the file's bytes as the body. The server reads the metadata with ffprobe, writes the blob and records the track. The bytes go through the API, so no storage credential is involved — the account key is not needed to add music.
+
+A file uploaded again under the same name replaces the track that was there rather than appearing twice.
+
+Uploads are capped by the request body limit (`MAX_REQUEST_BODY_SIZE`, 30mb by default). The client learns the cap and the supported formats from `/api/me`, so a file that is too large or of an unsupported type is never sent.
 
 ## 7. Keyless storage (planned)
 
@@ -171,18 +172,15 @@ eurydice/
 
 | Change | Today | After |
 |---|---|---|
-| Track / playlist IDs | `number` | ULID string (`t_…` / `p_…`) |
-| `POST /api/library/scan` (base64 JSON body) | present | replaced by `POST /api/library/uploads` + `POST /api/library/tracks/finalize` |
-| `GET /api/audio/:trackId/url` | signed | replaced by the HMAC stream URL (§7) |
-| `GET /api/me` | — | `{ alias, name, email, provisioned, isAdmin }` — **never the oid** |
-| `DELETE /api/library/tracks/:id` | 400 on non-integer | 400 on non-ULID |
+| `GET /api/audio/:trackId/url` | signed with the storage account key | replaced by the HMAC stream URL (§7) |
+| `library.json` writes | read-modify-write, no ETag | ETag / `If-Match`, so two clients cannot clobber each other |
 | Error bodies | typed 400 / 401 / 403 / 404 / 429 / 500 | same shape, plus 409 for conflicting writes |
 
 ## 11. Roadmap
 
 | Phase | Scope | Done when |
 |---|---|---|
-| **P2** | API hardening: ETag writes, `LibraryRepository`, ULIDs, `tracks/{ulid}/audio`, direct-to-blob upload, error taxonomy, zod validation, container caching | two clients can write concurrently without loss |
+| **P2** | API hardening: ETag writes, `LibraryRepository`, error taxonomy, zod validation across the routes, container caching | two clients can write concurrently without loss |
 | **P3** | Monorepo: `packages/core` → `packages/ui` → `apps/desktop` → `apps/mobile` | desktop builds from the workspace and still passes its tests |
 | **P4** | Mobile: Expo auth, document picker, native audio | a phone can sign in, scan, and play |
 | **P5** | CI/CD: staging slot, production approval gate, Electron build | a PR deploys to a staging slot behind an approval gate |
@@ -199,7 +197,7 @@ eurydice/
 | Container creation | Service identity creates the container | active |
 | Storage credential | Storage account key from Key Vault, SAS signing only | **interim — §7 replaces it** |
 | Alias pepper | Dedicated Key Vault secret, independent of the account key | active |
-| Identifiers | ULIDs, opaque, never rendered | planned (P2) |
+| Identifiers | ULIDs, opaque, never rendered | active |
 | User identity | `userAlias`; the oid never leaves the API | active |
 | Authentication | Entra ID via MSAL, user tokens only | active |
 | Backend hosting | Azure App Service | active |
@@ -219,7 +217,7 @@ eurydice/
 
 ## 13. Risks and open questions
 
-- **App Service request cap** — the request body limit is `MAX_REQUEST_BODY_SIZE`, defaulting to 30mb to match the platform's ~30MB cap, so express rejects an oversized scan with a clear 413 before the platform does. Direct-to-blob upload (P2) removes the dependency.
+- **App Service request cap** — the request body limit is `MAX_REQUEST_BODY_SIZE`, defaulting to 30mb to match the platform's ~30MB cap. A file over the cap cannot be added at all until uploads are chunked. The client learns the cap from `/api/me` and skips such a file before sending it.
 - **Entra registrations** — `890f0c0b-…` (dev, `EurydiceAppTest`) and `8cbb8b45-…` (prod, `EurydiceAppProd`). The client build must target the right one per environment. **Each registration is both the MSAL client and the API resource** — `VITE_AZURE_CLIENT_ID` and `AZURE_CLIENT_ID` are the same GUID — so there is no second registration to grant consent against (§4, §14.10).
 - **Audio streaming through the API (§7)** trades egress for keylessness; revisit if usage grows.
 - **Offline** needs client-mintable IDs — ULIDs are chosen partly to keep that door open.
@@ -312,7 +310,7 @@ Two details that are easy to get wrong:
 
 `ensureAccount(alias, token)` is idempotent: if `library.json` is absent it creates the container and writes the initial library — `tracks: []`, `playlists: []`, `settings: { accountCreatedAt, schemaVersion: 1 }`, `nextId: 1`, `nextPlaylistId: 1` — and does nothing if the blob already exists.
 
-`GET /api/me` (`api/src/index.ts:65`) gains `provisioned` and `isAdmin` alongside the existing `alias`, `name` and `email`. The change is additive; the oid is still never returned. `provisioned` is `false` only on the request that created the account, which drives the first-scan welcome state (§14.8), and `isAdmin` reports whether the caller's address is in `ACCOUNT_ADMIN_EMAILS` so the client can show admin affordances only to administrators. `accountCreatedAt` is written into `library.json` settings by `ensureAccount` and is not part of the response.
+`GET /api/me` (`api/src/index.ts:65`) gains `provisioned` and `isAdmin` alongside the existing `alias`, `name` and `email`, and reports `maxUploadBytes` and `allowedExtensions` so the client knows what it may upload before it sends anything. The change is additive; the oid is still never returned. `provisioned` is `false` only on the request that created the account, which drives the first-scan welcome state (§14.8), and `isAdmin` reports whether the caller's address is in `ACCOUNT_ADMIN_EMAILS` so the client can show admin affordances only to administrators. `accountCreatedAt` is written into `library.json` settings by `ensureAccount` and is not part of the response.
 
 ### 14.7 Abuse controls
 
