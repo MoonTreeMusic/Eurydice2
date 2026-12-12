@@ -74,8 +74,25 @@ router.put(
         return
       }
 
-      const data = req.body as Buffer
-      if (!Buffer.isBuffer(data) || data.length === 0) {
+      // The body is whatever the parser made of the request, so it is checked
+      // rather than assumed. A repeated query parameter arrives as an array,
+      // and the parser only produces a Buffer for the content type it was
+      // asked for. Neither is something that can be uploaded.
+      const body: unknown = req.body
+      const isUploadable = typeof body === 'object' && body !== null && Buffer.isBuffer(body)
+
+      if (!isUploadable) {
+        res.status(400).json({
+          error: 'BadRequest',
+          message: 'No file content was received',
+          statusCode: 400,
+        })
+        return
+      }
+
+      const data = body
+
+      if (data.length === 0) {
         res.status(400).json({
           error: 'BadRequest',
           message: 'No file content was received',
