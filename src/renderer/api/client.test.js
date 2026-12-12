@@ -125,3 +125,33 @@ describe('unauthenticated fetch', () => {
     expect(error.message).toBe('Too many access requests.')
   })
 })
+
+describe('uploadTrack', () => {
+  it('sends the file as a raw body rather than a base64 copy', async () => {
+    global.fetch.mockResolvedValue(
+      makeResponse(201, { track: { id: 't_01ARZ3NDEKTSV4RRFFQ69G5FAV' }, metadataFound: true })
+    )
+    const file = new File([new Uint8Array([1, 2, 3])], 'song.mp3')
+
+    const result = await apiClient.uploadTrack(file)
+
+    expect(result.metadataFound).toBe(true)
+
+    const [url, options] = global.fetch.mock.calls[0]
+    expect(url).toContain('/api/library/tracks?')
+    expect(url).toContain('filename=song.mp3')
+    expect(options.method).toBe('PUT')
+    expect(options.headers['Content-Type']).toBe('application/octet-stream')
+    expect(options.body).toBe(file)
+  })
+
+  it('escapes a filename that needs it', async () => {
+    global.fetch.mockResolvedValue(makeResponse(201, { track: {}, metadataFound: true }))
+    const file = new File([new Uint8Array([1])], 'a b&c.mp3')
+
+    await apiClient.uploadTrack(file)
+
+    const [url] = global.fetch.mock.calls[0]
+    expect(url).toContain('filename=a+b%26c.mp3')
+  })
+})

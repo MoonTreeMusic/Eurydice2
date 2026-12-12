@@ -12,6 +12,13 @@ import { useAudioPlayer } from './hooks/useAudioPlayer'
 import { useAuth, apiClient } from './hooks/useAuth'
 import { useAccessRequest } from './hooks/useAccessRequest'
 
+function formatBytes(bytes) {
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)}KB`
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
+}
+
 export default function App() {
   const { isAuthenticated, isLoading, login, logout } = useAuth()
   const [libraryTracks, setLibraryTracks] = useState([])
@@ -137,10 +144,13 @@ export default function App() {
   }, [])
 
   const handleScanFolder = useCallback(async () => {
+    const allowedExtensions = me?.allowedExtensions ?? []
+    const maxBytes = me?.maxUploadBytes ?? 0
+
     const input = document.createElement('input')
     input.type = 'file'
     input.multiple = true
-    input.accept = '.mp3,.flac,.aac,.ogg,.wav,.m4a,.opus,.wma,.webm'
+    input.accept = allowedExtensions.join(',')
 
     input.onchange = async (e) => {
       const files = Array.from(e.target.files)
@@ -148,36 +158,48 @@ export default function App() {
 
       setScanProgress({ current: 0, total: files.length })
 
-      try {
-        const filesData = await Promise.all(
-          files.map(async (file) => ({
-            filename: file.name,
-            data: await file.arrayBuffer().then((buf) => {
-              const bytes = new Uint8Array(buf)
-              let binary = ''
-              for (let i = 0; i < bytes.byteLength; i++) {
-                binary += String.fromCharCode(bytes[i])
-              }
-              return btoa(binary)
-            }),
-          }))
-        )
+      const problems = []
+      let added = 0
 
-        const result = await apiClient.scanFolder(filesData)
-        setLibraryTracks(result.tracks)
-        if (result.errors && result.errors.length > 0) {
-          alert('Some files could not be added:\n' + result.errors.join('\n'))
+      // One request per file, in order. Sending them together used to mean the
+      // whole folder had to fit in one base64 body, which capped a selection
+      // at about twenty megabytes in total.
+      for (const file of files) {
+        const extension = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`
+
+        if (allowedExtensions.length > 0 && !allowedExtensions.includes(extension)) {
+          problems.push(`${file.name}: ${extension} is not a supported format`)
+        } else if (maxBytes > 0 && file.size > maxBytes) {
+          problems.push(`${file.name}: ${formatBytes(file.size)}, the limit is ${formatBytes(maxBytes)}`)
+        } else {
+          try {
+            const result = await apiClient.uploadTrack(file)
+            added++
+            if (!result.metadataFound) {
+              problems.push(`${file.name}: no metadata could be read, so the filename was used as the title`)
+            }
+          } catch (error) {
+            console.error('Upload failed:', file.name, error)
+            problems.push(`${file.name}: ${error.message}`)
+          }
         }
-      } catch (error) {
-        console.error('Scan failed:', error)
-        alert('Scan failed: ' + error.message)
-      } finally {
-        setScanProgress(null)
+
+        setScanProgress((progress) => ({ ...progress, current: progress.current + 1 }))
       }
+
+      if (added > 0) {
+        setLibraryTracks(await apiClient.getTracks())
+      }
+
+      if (problems.length > 0) {
+        alert('Some files could not be added:\n' + problems.join('\n'))
+      }
+
+      setScanProgress(null)
     }
 
     input.click()
-  }, [])
+  }, [me])
 
   const handlePlayTrack = useCallback(
     async (track, queueTracks) => {
