@@ -77,6 +77,24 @@ export function resolveTokenAddress(
   return payload.preferred_username || payload.email || payload.upn
 }
 
+/**
+ * The audience values a token may carry.
+ *
+ * A v1.0 token carries the resource's Application ID URI in `aud`
+ * (`api://<client-id>`), while a v2.0 token carries the resource's client id
+ * (the bare GUID). The API accepts tokens from both endpoints, so it has to
+ * accept both forms of the audience. Both resolve to the same application, so
+ * this does not widen what a token can reach.
+ */
+export function acceptableAudiences(audience: string = config.auth.audience): string[] {
+  const values = [audience]
+  const clientId = audience.replace(/^api:\/\//, '')
+  if (clientId && clientId !== audience) {
+    values.push(clientId)
+  }
+  return values
+}
+
 export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization
 
@@ -96,7 +114,7 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
     token,
     getSigningKey,
     {
-      audience: config.auth.audience,
+      audience: acceptableAudiences(),
       issuer: validIssuers,
       algorithms: ['RS256'],
     },
