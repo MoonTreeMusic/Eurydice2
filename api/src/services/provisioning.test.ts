@@ -51,9 +51,8 @@ describe('ensureAccount', () => {
     const [content] = upload.mock.calls[0]
 
     const library = JSON.parse(content as string)
-    expect(library).toEqual(
-      expect.objectContaining({ tracks: [], playlists: [], nextId: 1, nextPlaylistId: 1 })
-    )
+    expect(library).toEqual(expect.objectContaining({ tracks: [], playlists: [] }))
+    expect(library).not.toHaveProperty('nextId')
     expect(library.settings.schemaVersion).toBe(1)
     expect(typeof library.settings.accountCreatedAt).toBe('number')
   })

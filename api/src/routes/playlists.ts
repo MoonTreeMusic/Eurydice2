@@ -9,6 +9,7 @@ import {
   removeTrackFromPlaylist,
   reorderPlaylistTracks,
 } from '../services/library.js'
+import { isPlaylistId, isTrackId } from '../services/ulid.js'
 
 const router = Router()
 
@@ -59,9 +60,9 @@ router.get('/:id', async (req: Request, res: Response) => {
   try {
     const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
-    const playlistId = parseInt(String(req.params.id), 10)
+    const playlistId = String(req.params.id)
 
-    if (isNaN(playlistId)) {
+    if (!isPlaylistId(playlistId)) {
       res.status(400).json({
         error: 'BadRequest',
         message: 'Invalid playlist ID',
@@ -96,10 +97,10 @@ router.put('/:id', async (req: Request, res: Response) => {
   try {
     const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
-    const playlistId = parseInt(String(req.params.id), 10)
+    const playlistId = String(req.params.id)
     const { name } = req.body
 
-    if (isNaN(playlistId)) {
+    if (!isPlaylistId(playlistId)) {
       res.status(400).json({
         error: 'BadRequest',
         message: 'Invalid playlist ID',
@@ -143,9 +144,9 @@ router.delete('/:id', async (req: Request, res: Response) => {
   try {
     const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
-    const playlistId = parseInt(String(req.params.id), 10)
+    const playlistId = String(req.params.id)
 
-    if (isNaN(playlistId)) {
+    if (!isPlaylistId(playlistId)) {
       res.status(400).json({
         error: 'BadRequest',
         message: 'Invalid playlist ID',
@@ -170,10 +171,10 @@ router.post('/:id/tracks', async (req: Request, res: Response) => {
   try {
     const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
-    const playlistId = parseInt(String(req.params.id), 10)
+    const playlistId = String(req.params.id)
     const { trackId } = req.body
 
-    if (isNaN(playlistId)) {
+    if (!isPlaylistId(playlistId)) {
       res.status(400).json({
         error: 'BadRequest',
         message: 'Invalid playlist ID',
@@ -182,7 +183,7 @@ router.post('/:id/tracks', async (req: Request, res: Response) => {
       return
     }
 
-    if (typeof trackId !== 'number') {
+    if (typeof trackId !== 'string' || !isTrackId(trackId)) {
       res.status(400).json({
         error: 'BadRequest',
         message: 'trackId is required',
@@ -217,10 +218,10 @@ router.delete('/:id/tracks/:trackId', async (req: Request, res: Response) => {
   try {
     const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
-    const playlistId = parseInt(String(req.params.id), 10)
-    const trackId = parseInt(String(req.params.trackId), 10)
+    const playlistId = String(req.params.id)
+    const trackId = String(req.params.trackId)
 
-    if (isNaN(playlistId) || isNaN(trackId)) {
+    if (!isPlaylistId(playlistId) || !isTrackId(trackId)) {
       res.status(400).json({
         error: 'BadRequest',
         message: 'Invalid playlist or track ID',
@@ -255,10 +256,10 @@ router.put('/:id/tracks', async (req: Request, res: Response) => {
   try {
     const alias = req.user!.alias
     const userAccessToken = req.user!.accessToken
-    const playlistId = parseInt(String(req.params.id), 10)
+    const playlistId = String(req.params.id)
     const { trackIds } = req.body
 
-    if (isNaN(playlistId)) {
+    if (!isPlaylistId(playlistId)) {
       res.status(400).json({
         error: 'BadRequest',
         message: 'Invalid playlist ID',
@@ -267,7 +268,7 @@ router.put('/:id/tracks', async (req: Request, res: Response) => {
       return
     }
 
-    if (!Array.isArray(trackIds)) {
+    if (!Array.isArray(trackIds) || !trackIds.every((id) => typeof id === 'string' && isTrackId(id))) {
       res.status(400).json({
         error: 'BadRequest',
         message: 'trackIds array is required',
