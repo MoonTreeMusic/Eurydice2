@@ -30,29 +30,31 @@ Express + TypeScript, `api/src/`. 15 routes: 14 under `/api/*` (all JWT-protecte
 
 ### 2.2 Known deviations from intended behaviour
 
-| # | Issue | Location |
-|---|---|---|
-| 1 | Local dev uses **device-code app auth**, not user auth. The client prefers it whenever `AZURE_CLIENT_ID`/`AZURE_TENANT_ID` are set (they are) → the API receives an *app* token and maps `oid = appid`, so every "user" shares one container | `src/renderer/api/client.js:30`, `api/src/middleware/auth.ts:94` |
-| 2 | Client requests scope `${clientId}/.default` (bare GUID) while the API validates `aud = api://{guid}` → every MSAL token fails `jwt.verify` | `client.js:61` |
-| 3 | `acquireToken()` returns `false` on the MSAL path → after any 401 the client can **never** re-authenticate | `client.js:98-112` |
-| 4 | API accepts app tokens | `auth.ts:94-102` |
-| 5 | Raw bearer token printed to logs | `auth.ts:59` |
-| 6 | Playback URL is **unsigned** whenever no account key is set → 403 on private containers | `blobStorage.ts:150-153` |
-| 7 | CORS hardcoded to `localhost:5173` → packaged Electron and mobile blocked | `index.ts:23` |
-| 8 | `express.json({limit:'500mb'})` exceeds App Service's ~30MB request cap | `index.ts:27` |
-| 9 | `library.json` read-modify-write without ETag → concurrent clients lose writes | `blobStorage.ts:65-93` |
-| 10 | Blob path embeds an unescaped filename → a `/` in a filename writes a nested path | `blobStorage.ts:103` |
-| 11 | Prod `AZURE_API_ISSUER` was the literal placeholder `https://login.microsoftonline.com/your_tenant/v2.0` → every prod token rejected | App Service settings |
-| 12 | Prod had no `AZURE_CLIENT_SECRET` and no account key → `blobStorage.ts:32` throws; **prod storage is entirely non-functional** | App Service settings |
-| 13 | `EurydiceApiTest` points at app registration `ef5f237a-…`, which **does not exist** in the tenant | App Service settings |
-| 14 | `EurydiceApiTest`'s `AZURE_STORAGE_ACCOUNT_KEY` was the literal string `AZURE_STORAGE_ACCOUNT_KEY` | App Service settings |
-| 15 | Deploy artifact is `api/dist` only — no `package.json`, no ffprobe → **prod scans silently produce 0 tracks** (`services/library.ts:68` swallows the error) | `.github/workflows/main_eurydiceapitest.yml` |
-| 16 | `api-deploy.yml` only lints and tests; there is no staging/production pipeline | `.github/workflows/` |
-| 17 | The deploy artifact was `api/dist` only — no `package.json`, no dependencies. App Service does not build on a zip deployment, so the app started and died on `Cannot find module 'dotenv/config'` | `.github/workflows/main_eurydiceapitest.yml` |
-| 18 | App Service does not resolve Key Vault references on these apps — the reference string reaches the container unchanged. The API resolves them itself using its managed identity | `api/src/services/secrets.ts` |
-| 19 | `EurydiceApiTest` pointed at app registration `ef5f237a-…`, which does not exist in the tenant; repointed to `EurydiceAppTest` | App Service settings |
+Status was re-verified on 2026-12-12 against the code on `main` and the live App Service settings for both `EurydiceApiTest` and `EurydiceApiProd`.
 
-Most of these were closed by P1 and P1.5 (see §11) and are retained for historical context. Still open: **#9** (ETag writes → P2) and **#16** (staging/production pipeline → P5).
+| # | Issue | Location | Status |
+|---|---|---|---|
+| 1 | Local dev uses **device-code app auth**, not user auth. The client prefers it whenever `AZURE_CLIENT_ID`/`AZURE_TENANT_ID` are set (they are) → the API receives an *app* token and maps `oid = appid`, so every "user" shares one container | `src/renderer/api/client.js:30`, `api/src/middleware/auth.ts:94` | **closed** — the device-code path and `src/main/certAuth.js` are gone (P1) |
+| 2 | Client requests scope `${clientId}/.default` (bare GUID) while the API validates `aud = api://{guid}` → every MSAL token fails `jwt.verify` | `client.js:61` | **closed** — the client requests `api://{guid}` and the API validates the same value (§4) |
+| 3 | `acquireToken()` returns `false` on the MSAL path → after any 401 the client can **never** re-authenticate | `client.js:98-112` | **closed** — a silent failure falls back to an interactive popup |
+| 4 | API accepts app tokens | `auth.ts:94-102` | **closed** — app tokens are rejected outright |
+| 5 | Raw bearer token printed to logs | `auth.ts:59` | **closed** — no call site writes a token |
+| 6 | Playback URL is **unsigned** whenever no account key is set → 403 on private containers | `blobStorage.ts:150-153` | **closed** — the account key resolves from Key Vault; §7 removes the dependency |
+| 7 | CORS hardcoded to `localhost:5173` → packaged Electron and mobile blocked | `index.ts:23` | **open (environment)** — the code reads `CORS_ORIGINS`, but neither app sets it, so both fall back to the dev origins. A packaged Electron app loads over `file://` and sends `Origin: null`, which that list cannot match |
+| 8 | `express.json({limit:'500mb'})` exceeds App Service's ~30MB request cap | `index.ts:27` | **closed** — the limit is `MAX_REQUEST_BODY_SIZE`, defaulting to 30mb to match the platform cap |
+| 9 | `library.json` read-modify-write without ETag → concurrent clients lose writes | `blobStorage.ts:65-93` | **open** — P2. The access registry (§14.4) deliberately avoids repeating it, one blob per item |
+| 10 | Blob path embeds an unescaped filename → a `/` in a filename writes a nested path | `blobStorage.ts:103` | **closed** — `sanitizeFilename` keeps only the last path segment |
+| 11 | Prod `AZURE_API_ISSUER` was the literal placeholder `https://login.microsoftonline.com/your_tenant/v2.0` → every prod token rejected | App Service settings | **closed** — both apps carry the real tenant issuer |
+| 12 | Prod had no `AZURE_CLIENT_SECRET` and no account key → `blobStorage.ts:32` throws; **prod storage is entirely non-functional** | App Service settings | **closed** — the managed identity resolves the account key from Key Vault |
+| 13 | `EurydiceApiTest` points at app registration `ef5f237a-…`, which **does not exist** in the tenant | App Service settings | **closed** by #19 |
+| 14 | `EurydiceApiTest`'s `AZURE_STORAGE_ACCOUNT_KEY` was the literal string `AZURE_STORAGE_ACCOUNT_KEY` | App Service settings | **closed** — both apps reference Key Vault |
+| 15 | Deploy artifact is `api/dist` only — no `package.json`, no ffprobe → **prod scans silently produce 0 tracks** (`services/library.ts:68` swallows the error) | `.github/workflows/main_eurydiceapitest.yml` | **partial** — the artifact now carries `package.json` and production dependencies (#12), but ffprobe is still missing, so scans still return zero tracks (P5) |
+| 16 | `api-deploy.yml` only lints and tests; there is no staging/production pipeline | `.github/workflows/` | **open** — P5 |
+| 17 | The deploy artifact was `api/dist` only — no `package.json`, no dependencies. App Service does not build on a zip deployment, so the app started and died on `Cannot find module 'dotenv/config'` | `.github/workflows/main_eurydiceapitest.yml` | **closed** — the artifact carries its dependencies, and the upload path now actually reaches the app (#12) |
+| 18 | App Service does not resolve Key Vault references on these apps — the reference string reaches the container unchanged. The API resolves them itself using its managed identity | `api/src/services/secrets.ts` | **closed** — it resolves them at startup and exits with a reason if it cannot |
+| 19 | `EurydiceApiTest` pointed at app registration `ef5f237a-…`, which does not exist in the tenant; repointed to `EurydiceAppTest` | App Service settings | **closed** — verified live: `AZURE_CLIENT_ID` is `890f0c0b-…` |
+
+Still open: **#7** (CORS origins are not set on either app), **#9** (ETag writes → P2), **#15** (ffprobe on the server → P5) and **#16** (staging/production pipeline → P5).
 
 ### 2.3 Dead code (unreachable)
 
@@ -244,7 +246,7 @@ eurydice/
 ## 13. Risks and open questions
 
 - **ffprobe on App Service** — the deploy ships no binary and no `package.json`; scans silently return zero tracks. P5 must ship a container image with ffmpeg.
-- **App Service request cap** — the current 500MB JSON body limit is above the platform's ~30MB cap; direct-to-blob upload (P2) removes the dependency.
+- **App Service request cap** — the request body limit is `MAX_REQUEST_BODY_SIZE`, defaulting to 30mb to match the platform's ~30MB cap, so express rejects an oversized scan with a clear 413 before the platform does. Direct-to-blob upload (P2) removes the dependency.
 - **OBO was rejected** — per-user delegation would require per-container role assignments and a privileged grantor, with no change in user-facing experience. Documented here so it is not re-litigated.
 - **Entra registrations** — client ids in circulation: `890f0c0b-…` (dev, `EurydiceAppTest`), `8cbb8b45-…` (prod, `EurydiceAppProd`), `ef5f237a-…` (referenced by `EurydiceApiTest`, does not exist). The client build must target the right one per environment. **Each registration is both the MSAL client and the API resource** — `VITE_AZURE_CLIENT_ID` and `AZURE_CLIENT_ID` are the same GUID — so there is no second registration to grant consent against (§4, §14.10).
 - **Audio streaming through the API (§7)** trades egress for keylessness; revisit if usage grows.
