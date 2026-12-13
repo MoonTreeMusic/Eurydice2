@@ -60,7 +60,7 @@ cd api; npm run test   # Vitest
 |---|---|
 | `AZURE_ALIAS_PEPPER` | HMAC key for mapping an Entra oid to an opaque alias. **Must be identical across environments serving the same users, and must not be derived from the storage account key.** |
 | `AZURE_MI_CLIENT_ID` | Client id of the user-assigned managed identity. Enables blob data operations via Entra RBAC. |
-| `AZURE_STORAGE_ACCOUNT_KEY` | Used **only** to sign SAS URLs (see "Storage" below). |
+| `AZURE_STORAGE_ACCOUNT_KEY` | **Local development only** — the fallback when there is no managed identity. Neither deployed app needs it (DESIGN.md §7). |
 | `AZURE_API_AUDIENCE` | Must be `api://<client-id>`; this is the token's audience. The client derives its scope from it as `<audience>/.default`. |
 | `AZURE_API_ISSUER` | `https://login.microsoftonline.com/{tenant}/v2.0`. The literal placeholder `your_tenant` silently rejects every token. |
 | `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. **Neither deployed app sets it**, so a packaged Electron app (which loads over `file://` and sends `Origin: null`) is blocked — see DESIGN.md §2.2. |
@@ -80,9 +80,9 @@ cd api; npm run test   # Vitest
 
 ## Azure Storage
 - One container per user: `user-{alias}` (created on demand by the managed identity).
-- Blob data operations use the **managed identity** when `AZURE_MI_CLIENT_ID` is set, otherwise the storage account key.
-- The storage account key is used **only to sign SAS URLs** for playback and direct-to-blob upload. `DESIGN.md` §7 tracks the planned keyless replacement (self-signed API URLs) — the account key is explicitly interim.
-- Storage account must have public access disabled.
+  - Blob data operations use the **managed identity** when `AZURE_MI_CLIENT_ID` is set, otherwise the storage account key.
+  - The storage account key is the **local-development fallback** only. Playback URLs are signed by the API itself and the audio is streamed through it, so no credential is needed to play a track — see `DESIGN.md` §7.
+  - Storage account must have public access disabled.
 
 ## ffprobe for Music Metadata
 ```powershell
@@ -105,7 +105,6 @@ FFPROBE_PATH=C:\path\to\ffprobe.exe
 | `jwt audience invalid` | Client requested the wrong scope - use `api://<client-id>/.default` |
 | `Application tokens are not accepted` | The client signed in with device code instead of a user - use MSAL user login |
 | `AZURE_ALIAS_PEPPER is not configured` | Set the pepper (Key Vault secret `EurydiceAliasPepper`) in `api/.env` |
-| `Signing playback URLs requires AZURE_STORAGE_ACCOUNT_KEY` | The account key is only needed for SAS; see `DESIGN.md` §7 |
 | `Public access not permitted` | Remove `access: 'container'` when creating containers |
 | `BlobNotFound` | Check `error.code === 'BlobNotFound'`, not message |
 | `Cannot find ffprobe` | Set `FFPROBE_PATH` in `api/.env` |
@@ -125,21 +124,21 @@ Build it with `npm ci --omit=dev --prefix <staging>` and zip it with forward sla
 App Service does not resolve Key Vault references on these apps — the reference string reaches the container unchanged. The API resolves them itself at startup with its managed identity (`api/src/services/secrets.ts`), so the app setting keeps the reference form:
 ```
 AZURE_ALIAS_PEPPER=@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceAliasPepper)
-AZURE_STORAGE_ACCOUNT_KEY=@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceStorageAccountKey)
 ```
 An unresolved reference stops the app with an explicit reason instead of starting with the wrong value.
 
+The storage account key is a **local-development fallback** only. A deployed app reaches storage with its managed identity and signs playback URLs with the alias pepper, so it needs no storage credential at all — see `DESIGN.md` §7.
+
 ### Key Vault
-The storage account key and the alias pepper live in Key Vault and are referenced from App Service app settings:
+The alias pepper lives in Key Vault and is referenced from App Service app settings:
 ```powershell
 # Grant the App Service's user-assigned identity read access (data plane)
 az role assignment create --role "Key Vault Secrets User" --assignee <mi-object-id> `
   --scope /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.KeyVault/vaults/<vault>
 
-# Point App Service at the identity and the secrets
+# Point App Service at the identity and the secret
 az webapp config appsettings set -g <rg> -n <app> --settings `
   KEYVAULTREFERENCEIDENTITY=<mi-client-id> `
-  AZURE_STORAGE_ACCOUNT_KEY="@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceStorageAccountKey)" `
   AZURE_ALIAS_PEPPER="@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceAliasPepper)" `
   AZURE_MI_CLIENT_ID=<mi-client-id>
 ```
