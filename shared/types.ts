@@ -1,8 +1,10 @@
 # Shared types between API and Electron
 
 export interface Track {
-  id: number
+  id: string
   path: string
+  originalFilename: string
+  mimeType: string
   title: string
   artist: string
   album: string
@@ -12,9 +14,9 @@ export interface Track {
 }
 
 export interface Playlist {
-  id: number
+  id: string
   name: string
-  trackIds: number[]
+  trackIds: string[]
   createdAt: number
 }
 
@@ -26,13 +28,6 @@ export interface Library {
   tracks: Track[]
   playlists: Playlist[]
   settings: Record<string, unknown>
-  nextId: number
-  nextPlaylistId: number
-}
-
-export interface ScanResult {
-  count: number
-  tracks: Track[]
 }
 
 export interface AudioUrlResponse {

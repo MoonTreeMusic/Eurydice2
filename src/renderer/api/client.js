@@ -328,11 +328,22 @@ class EurydiceApiClient {
     return data.tracks
   }
 
-  async scanFolder(files) {
-    return this.fetch('/api/library/scan', {
-      method: 'POST',
-      body: JSON.stringify({ files }),
+  /**
+   * Uploads one file and returns the track it became.
+   *
+   * The body is the file's bytes, not a base64 copy of them, so nothing is
+   * inflated on the way up and a folder of any size works: each file is its
+   * own request. The filename travels in the query string because a body sent
+   * as raw bytes carries no name of its own.
+   */
+  async uploadTrack(file) {
+    const params = new URLSearchParams({ filename: file.name })
+    const data = await this.fetch(`/api/library/tracks?${params.toString()}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
     })
+    return data
   }
 
   async deleteTrack(id) {
