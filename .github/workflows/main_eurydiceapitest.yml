@@ -40,13 +40,18 @@ jobs:
       # build for a zip deployment, and without node_modules the app cannot
       # even resolve express.
       # The deployed app extracts track metadata with ffprobe, and the App
-      # Service images do not ship ffmpeg. Without it a scan returns zero
-      # tracks and no error, so the binary travels in the artifact.
+      # Service images do not ship ffmpeg. Without it a track has no artist or
+      # album, so the binary travels in the artifact.
+      #
+      # The binary comes from a pinned GitHub release. A release asset is
+      # immutable, so the URL and the checksum below cannot change under us -
+      # unlike a "latest" build served from somewhere else, which the runner
+      # may not receive byte for byte.
       - name: Assemble deployment artifact
         env:
-          FFPROBE_VERSION: '6.0.1'
-          FFPROBE_URL: https://johnvansickle.com/ffmpeg/old-releases/ffmpeg-6.0.1-amd64-static.tar.xz
-          FFPROBE_SHA256: 28268bf402f1083833ea269331587f60a242848880073be8016501d864bd07a5
+          FFPROBE_VERSION: '6.1.1'
+          FFPROBE_URL: https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-linux-x64.gz
+          FFPROBE_SHA256: 25d9b6ccb05e3d9de9e04e31e2506d8dd7f9f0418981965ac6df12e8d3afd067
         run: |
           set -euo pipefail
           rm -rf /tmp/deploy /tmp/ffprobe
@@ -55,10 +60,10 @@ jobs:
           cp -r dist /tmp/deploy/dist
           npm ci --omit=dev --prefix /tmp/deploy
 
-          curl -fsSL "$FFPROBE_URL" -o /tmp/ffprobe.tar.xz
-          echo "$FFPROBE_SHA256  /tmp/ffprobe.tar.xz" | sha256sum -c -
-          tar -xJf /tmp/ffprobe.tar.xz -C /tmp/ffprobe --strip-components=1 "ffmpeg-$FFPROBE_VERSION-amd64-static/ffprobe"
-          install -m 755 /tmp/ffprobe/ffprobe /tmp/deploy/ffprobe
+          curl -fsSL "$FFPROBE_URL" -o /tmp/ffprobe.gz
+          echo "$FFPROBE_SHA256  /tmp/ffprobe.gz" | sha256sum -c -
+          gunzip -c /tmp/ffprobe.gz > /tmp/ffprobe
+          install -m 755 /tmp/ffprobe /tmp/deploy/ffprobe
 
           cd /tmp/deploy
           zip -r "$GITHUB_WORKSPACE/api-deploy.zip" .
