@@ -43,13 +43,12 @@ jobs:
       # Service images do not ship ffmpeg. Without it a track has no artist or
       # album, so the binary travels in the artifact.
       #
-      # The binary comes from a pinned GitHub release. A release asset is
-      # immutable, so the URL and the checksum below cannot change under us -
+      # The binary comes from a pinned GitHub release (b6.1.1). A release asset
+      # is immutable, so the URL and the checksum below cannot change under us -
       # unlike a "latest" build served from somewhere else, which the runner
       # may not receive byte for byte.
       - name: Assemble deployment artifact
         env:
-          FFPROBE_VERSION: '6.1.1'
           FFPROBE_URL: https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffprobe-linux-x64.gz
           FFPROBE_SHA256: 25d9b6ccb05e3d9de9e04e31e2506d8dd7f9f0418981965ac6df12e8d3afd067
         run: |
@@ -62,8 +61,8 @@ jobs:
 
           curl -fsSL "$FFPROBE_URL" -o /tmp/ffprobe.gz
           echo "$FFPROBE_SHA256  /tmp/ffprobe.gz" | sha256sum -c -
-          gunzip -c /tmp/ffprobe.gz > /tmp/ffprobe
-          install -m 755 /tmp/ffprobe /tmp/deploy/ffprobe
+          gunzip -c /tmp/ffprobe.gz > /tmp/ffprobe/ffprobe
+          install -m 755 /tmp/ffprobe/ffprobe /tmp/deploy/ffprobe
 
           cd /tmp/deploy
           zip -r "$GITHUB_WORKSPACE/api-deploy.zip" .
