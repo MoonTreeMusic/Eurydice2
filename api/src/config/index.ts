@@ -29,6 +29,9 @@ export interface Config {
     maxBytes: number
     mimeTypes: Record<string, string>
   }
+  stream: {
+    expirySeconds: number
+  }
   ffprobe: {
     path: string
   }
@@ -128,6 +131,9 @@ export function loadConfig(): Config {
     upload: {
       maxBytes: parseSize(process.env.MAX_REQUEST_BODY_SIZE || '30mb'),
       mimeTypes: UPLOAD_MIME_TYPES,
+    },
+    stream: {
+      expirySeconds: parseInt(process.env.STREAM_URL_EXPIRY_SECONDS || '3600', 10),
     },
     ffprobe: {
       path: process.env.FFPROBE_PATH || 'ffprobe',
