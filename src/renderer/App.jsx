@@ -203,18 +203,22 @@ export default function App() {
 
   const handlePlayTrack = useCallback(
     async (track, queueTracks) => {
+      const failures = []
       try {
         const playable = await Promise.all(
           queueTracks.map(async (t) => {
             try {
               const { url } = await apiClient.getAudioUrl(t.id)
+              console.log('Playback URL:', url)
               return {
                 id: t.id,
                 name: t.title,
                 artist: t.artist,
                 url,
               }
-            } catch {
+            } catch (error) {
+              console.error('Could not get an audio URL for', t.id, error)
+              failures.push(`${t.name}: ${error.message}`)
               return {
                 id: t.id,
                 name: t.title,
@@ -226,6 +230,10 @@ export default function App() {
         )
         const startIndex = queueTracks.findIndex((t) => t.id === track.id)
         player.loadAndPlayAt(playable, startIndex >= 0 ? startIndex : 0)
+
+        if (failures.length > 0) {
+          alert('Could not prepare playback:\n' + failures.join('\n'))
+        }
       } catch (error) {
         console.error('Failed to get audio URL:', error)
         alert('Failed to play track: ' + error.message)

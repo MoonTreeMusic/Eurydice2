@@ -264,4 +264,12 @@ describe('useAudioPlayer', () => {
     await act(async () => result.current.toggleRepeat())
     expect(result.current.repeat).toBe('off')
   })
+
+  it('requests the audio in CORS mode', () => {
+    // The audio comes from the API, a different origin from the app. Without
+    // this the media request is made in same-origin mode and Chromium refuses
+    // a cross-origin partial response, so the track never plays.
+    renderHook(() => useAudioPlayer())
+    expect(mockAudio.crossOrigin).toBe('anonymous')
+  })
 })
