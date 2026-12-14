@@ -1,11 +1,10 @@
 import {
   BlobServiceClient,
   ContainerClient,
-  generateBlobSASQueryParameters,
-  BlobSASPermissions,
   StorageSharedKeyCredential,
 } from '@azure/storage-blob'
 import type { TokenCredential } from '@azure/core-auth'
+import type { Readable } from 'stream'
 import { OnBehalfOfCredential, ManagedIdentityCredential } from '@azure/identity'
 import { config } from '../config/index.js'
 import type { Library } from '../types.js'
@@ -47,7 +46,7 @@ async function getDataCredential(userAccessToken: string): Promise<TokenCredenti
     return appCredential
   }
 
-  if (config.auth.clientSecret) {
+  if (config.auth.clientSecret && userAccessToken) {
     return new OnBehalfOfCredential({
       tenantId: config.auth.tenantId,
       clientId: config.auth.clientId,
@@ -281,47 +280,40 @@ export async function deleteTrackFile(
 }
 
 /**
- * Issues a short-lived read URL for a track.
+ * Reports what the API needs to serve a track's audio: its size and type.
  *
- * The account key is only used to *sign* the SAS — it never performs a data
- * operation. DESIGN.md §7 tracks the replacement with self-signed API URLs
- * that need no long-lived storage credential at all.
+ * The content type is read from the blob, where it was set at upload time from
+ * the file's extension.
  */
-export async function getSignedTrackUrl(
+export async function getTrackBlobInfo(
   alias: string,
-  path: string,
-  userAccessToken: string,
-  expiresInSeconds: number = 3600
-): Promise<{ url: string; expiresAt: number }> {
-  if (!config.azure.storageAccountKey) {
-    throw new Error(
-      'Signing playback URLs requires AZURE_STORAGE_ACCOUNT_KEY. ' +
-        'See DESIGN.md §7 for the planned keyless replacement.'
-    )
-  }
-
-  const credential = new StorageSharedKeyCredential(
-    config.azure.storageAccountName,
-    config.azure.storageAccountKey
-  )
-  const blobServiceClient = new BlobServiceClient(getBlobServiceUrl(), credential)
-  const containerClient = blobServiceClient.getContainerClient(getContainerName(alias))
+  path: string
+): Promise<{ contentType: string; contentLength: number }> {
+  const containerClient = await ensureUserContainer(alias, '')
   const blobClient = containerClient.getBlockBlobClient(path)
-
-  const expiresAt = new Date(Date.now() + expiresInSeconds * 1000)
-
-  const sasQueryParams = generateBlobSASQueryParameters(
-    {
-      containerName: containerClient.containerName,
-      blobName: blobClient.name,
-      permissions: BlobSASPermissions.parse('r'),
-      expiresOn: expiresAt,
-    },
-    credential
-  )
+  const properties = await blobClient.getProperties()
 
   return {
-    url: `${blobClient.url}?${sasQueryParams.toString()}`,
-    expiresAt: expiresAt.getTime(),
+    contentType: properties.contentType ?? 'application/octet-stream',
+    contentLength: properties.contentLength ?? 0,
   }
+}
+
+/**
+ * Opens a track's audio for streaming.
+ *
+ * The blob is read with the app credential — the managed identity where there
+ * is one — so no long-lived storage credential is needed to play a track.
+ */
+export async function getTrackBlobStream(
+  alias: string,
+  path: string,
+  offset: number,
+  length?: number
+): Promise<Readable> {
+  const containerClient = await ensureUserContainer(alias, '')
+  const blobClient = containerClient.getBlockBlobClient(path)
+  const download = await blobClient.download(offset, length)
+
+  return download.readableStreamBody as Readable
 }

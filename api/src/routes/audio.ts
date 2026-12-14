@@ -1,10 +1,18 @@
 import { Router, Request, Response } from 'express'
 import { getTrackById } from '../services/library.js'
-import { getSignedTrackUrl } from '../services/blobStorage.js'
 import { isTrackId } from '../services/ulid.js'
+import { signStreamParams } from '../services/streamUrls.js'
+import { config } from '../config/index.js'
 
 const router = Router()
 
+/**
+ * Issues a URL the browser can play a track from.
+ *
+ * The URL is signed by the API and names the user, so it carries its own
+ * authority and needs no Authorization header — which is what lets it be
+ * assigned straight to an audio element.
+ */
 router.get('/:trackId/url', async (req: Request, res: Response) => {
   try {
     const alias = req.user!.alias
@@ -31,8 +39,14 @@ router.get('/:trackId/url', async (req: Request, res: Response) => {
       return
     }
 
-    const expiresInSeconds = 3600
-    const { url, expiresAt } = await getSignedTrackUrl(alias, track.path, userAccessToken, expiresInSeconds)
+    const { expires, signature, expiresAt } = signStreamParams(
+      alias,
+      trackId,
+      config.stream.expirySeconds
+    )
+
+    const base = `${req.protocol}://${req.get('host')}`
+    const url = `${base}/api/audio/${alias}/${trackId}/stream?exp=${expires}&sig=${signature}`
 
     res.json({ url, expiresAt })
   } catch (error) {

@@ -23,6 +23,7 @@ Express + TypeScript, `api/src/`. 21 routes: 20 under `/api/*` plus a public `GE
 | `/api/library/settings/:key` | GET, PUT | user + gate |
 | `/api/playlists` | GET, POST, GET/PUT/DELETE `playlists/:id`, POST/DELETE/PUT `playlists/:id/tracks` | user + gate |
 | `/api/audio/:trackId/url` | GET → `{ url, expiresAt }` | user + gate |
+| `/api/audio/:alias/:trackId/stream` | GET → the audio, with Range support | signed URL (§7) |
 | `/api/access-requests` | POST, GET `:id` | none (§14.3) |
 | `/api/admin/access-requests` | GET, POST `:id/approve`, POST `:id/reject` | admin (§14.3) |
 
@@ -114,31 +115,28 @@ A file uploaded again under the same name replaces the track that was there rath
 
 Uploads are capped by the request body limit (`MAX_REQUEST_BODY_SIZE`, 30mb by default). The client learns the cap and the supported formats from `/api/me`, so a file that is too large or of an unsupported type is never sent.
 
-## 7. Keyless storage (planned)
+## 7. Keyless storage
 
-**Interim.** The storage account key lives in Key Vault and is used **only** to sign SAS URLs — never for reads, never for writes outside signed scopes, never in app settings or the repo. It is explicitly temporary.
-
-**Target — no long-lived storage credential.** The API signs its own short-lived URLs and streams audio itself:
+**No long-lived storage credential.** The API signs its own short-lived URLs and streams audio itself:
 
 ```
-GET /api/audio/:trackId/stream?exp=<epoch>&sig=<hmac(pepper, trackId, exp)>
-    → verify HMAC → read blob with the managed identity → stream with Range/206 support
+GET /api/audio/:alias/:trackId/stream?exp=<epoch>&sig=<hmac(pepper, alias, trackId, exp)>
+    → verify the signature → read the blob with the managed identity → stream with Range/206 support
 ```
 
-Why this is the right successor:
+- The pepper that derives a user's alias also signs the URL. A signature is therefore valid for one alias and one track only, and cannot be widened to another user's track by editing the URL.
+- The URL carries its own authority, so the browser hands it straight to an audio element with no `Authorization` header — the shape the player already expects.
+- The alias is in the URL because the API has to know which container to read, and the URL carries no token. The alias is not a secret: it is already on every client-visible surface.
+- Range requests are served, so seeking works.
+- `GET /api/audio/:trackId/url` still returns `{ url, expiresAt }`, so the client is unchanged. The URL it returns is now signed by the API rather than by Blob.
 
-- Needs **no** account key, **no** user-delegation key, **no** per-user RBAC grants, and **no** delegated-permission change to the Entra registrations — so no privileged grantor process is required.
-- It fits the existing player: `useAudioPlayer.js:172` assigns `audio.src` directly, so a self-signed URL is exactly the shape the client already handles; no `Authorization` header needed.
-- The signature covers `trackId` and expiry, so it cannot be widened to another user's track, and it expires in minutes.
+**Uploads need no credential either** (§6). The client sends the file's bytes to the API, and the API writes the blob with the managed identity.
+
+The account key survives only as the **local-development fallback**, where there is no managed identity to read and write blobs with. Neither deployed app needs it.
 
 Cost: all audio bytes traverse the API (egress and CPU) rather than streaming straight from Blob. Acceptable for a personal library; at scale, front it with a CDN.
 
-**Uploads are the harder half.** A write SAS also needs a key, so keyless uploads mean either:
-
-- **User-delegation SAS** — the client obtains a storage-scoped token and the API signs with the user's delegation key. Clean, but it reintroduces the RBAC-grantor problem (each user needs a role scoped to their own container, and account-wide roles would let any user enumerate and read other users' containers).
-- **Chunked uploads through the API** — no SAS at all, but App Service's ~30MB request cap forces chunking and resumability.
-
-Sequencing: keyless **playback** first, keyless **uploads** later.
+The client asks for a URL for the whole queue up front, so the signature has to outlive a listen. It is issued for an hour (`STREAM_URL_EXPIRY_SECONDS`), the same window the Blob SAS used to have.
 
 ## 8. Mobile strategy
 
@@ -172,7 +170,7 @@ eurydice/
 
 | Change | Today | After |
 |---|---|---|
-| `GET /api/audio/:trackId/url` | signed with the storage account key | replaced by the HMAC stream URL (§7) |
+| `GET /api/audio/:trackId/url` | returns an API-signed stream URL | unchanged |
 | `library.json` writes | read-modify-write, no ETag | ETag / `If-Match`, so two clients cannot clobber each other |
 | Error bodies | typed 400 / 401 / 403 / 404 / 429 / 500 | same shape, plus 409 for conflicting writes |
 
@@ -195,7 +193,7 @@ eurydice/
 |---|---|---|
 | Storage abstraction | One container per user (`user-{alias}`) | active |
 | Container creation | Service identity creates the container | active |
-| Storage credential | Storage account key from Key Vault, SAS signing only | **interim — §7 replaces it** |
+| Storage credential | Managed identity; the account key is the local-development fallback | active |
 | Alias pepper | Dedicated Key Vault secret, independent of the account key | active |
 | Identifiers | ULIDs, opaque, never rendered | active |
 | User identity | `userAlias`; the oid never leaves the API | active |

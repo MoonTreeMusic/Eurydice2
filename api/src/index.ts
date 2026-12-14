@@ -13,6 +13,7 @@ import { rateLimit } from 'express-rate-limit'
 import libraryRoutes from './routes/library.js'
 import playlistRoutes from './routes/playlists.js'
 import audioRoutes from './routes/audio.js'
+import audioStreamRoutes from './routes/audioStream.js'
 import accessRequestRoutes from './routes/accessRequests.js'
 import adminRoutes from './routes/admin.js'
 
@@ -133,6 +134,11 @@ app.use(
   }),
   playlistRoutes
 )
+// The stream route carries its own authority in the URL, so it is mounted
+// before the authenticated one: it goes through neither the access gate nor
+// the token check, because the signature is what authorises it.
+app.use('/api/audio', audioStreamRoutes)
+
 app.use(
   '/api/audio',
   authMiddleware,
