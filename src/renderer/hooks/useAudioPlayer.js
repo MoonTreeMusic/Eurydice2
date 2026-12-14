@@ -18,7 +18,16 @@ function buildShuffleQueue(length, currentIdx) {
 }
 
 export function useAudioPlayer() {
-  const audioRef = useRef(new Audio())
+  const audioRef = useRef(null)
+  if (!audioRef.current) {
+    audioRef.current = new Audio()
+    // The audio comes from the API, which is a different origin from the app.
+    // Without this the media request is made in same-origin mode and Chromium
+    // refuses a cross-origin partial response with
+    // ERR_BLOCKED_BY_RESPONSE.NotSameOrigin, which is what stops a track
+    // playing at all.
+    audioRef.current.crossOrigin = 'anonymous'
+  }
   const tracksRef = useRef([])
   const currentIndexRef = useRef(null)
   const shuffleRef = useRef(false)
@@ -134,7 +143,12 @@ export function useAudioPlayer() {
       })
     }
     const onError = () => {
-      setError(`Failed to load track: ${audio.error?.message ?? 'unknown error'}`)
+      // The media element reports a code but rarely a message, and the URL is
+      // what has to be right for the fetch to succeed, so name both.
+      const code = audio.error?.code
+      const url = audio.src
+      console.error('Failed to load track:', code, url)
+      setError(`Failed to load track: ${code ?? 'unknown error'}${url ? ` (${url})` : ''}`)
       setIsPlaying(false)
     }
 
