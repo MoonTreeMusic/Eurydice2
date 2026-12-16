@@ -206,12 +206,12 @@ eurydice/
 | CI/CD PR previews | Auto-deploy to a staging slot | planned (P5) |
 | Production deploys | Manual approval gate | planned (P5) |
 | Electron builds in CI | Deferred | planned |
-| Account model | Invite-only: request in-app, admin approves, admin invites in Entra | active (§14) |
+| Account model | Invite-only: request in-app, the address is invited automatically (§14) | active |
 | Tenant self-service sign-up | **Disabled** — the tenant stays closed and membership is granted by invitation | active |
 | Access approval store | Shared blob container `eurydice-access`, keyed by hashed email | active |
 | Approval binding | By **email**, not alias — the requester has no Entra identity yet | active |
 | Revocation | Delete the approval blob; the Entra account is left untouched | planned |
-| Entra invitation | Manual in the Entra admin centre; Graph automation deferred | active |
+| Entra invitation | Automatic: the API sends a B2B invitation, Entra emails the redemption link | active |
 
 ## 13. Risks and open questions
 
@@ -250,22 +250,22 @@ The alternative designs were considered and rejected:
 
 | # | Actor | Action | Result |
 |---|---|---|---|
-| 1 | person | `POST /api/access-requests` | API writes `requests/{id}.json`, returns `{ id, status: 'pending' }` |
-| 2 | admin | `GET /api/admin/access-requests` | API lists the pending requests |
-| 3 | admin | `POST /api/admin/access-requests/:id/approve` | API writes `approvals/{hash}.json` |
-| 4 | admin | Entra admin centre — invite the person | Entra emails the account details |
-| 5 | person | polls `GET /api/access-requests/:id` | status becomes `approved` |
+| 1 | person | `POST /api/access-requests` | API checks the limits, writes `requests/{id}.json`, and invites the address |
+| 2 | person | — | Graph sends the invitation; Entra emails the person a redemption link (§14.9) |
+| 3 | API | — | writes `approvals/{hash}.json` for the address and for the guest's principal name |
+| 4 | person | polls `GET /api/access-requests/:id` | status becomes `approved` |
+| 5 | person | accepts the invitation | the guest becomes usable |
 | 6 | person | signs in with Microsoft | Entra issues a user token for the tenant |
 | 7 | person | `GET /api/library/tracks` (Bearer) | gate passes → container and library provisioned (§14.6) |
 
-Steps 3 and 4 are separate actions: the application records the approval, and either a human or Graph (§14.9) performs the invitation. The requester is told to expect an email — the app itself sends none.
+Nobody decides anything. The request is granted as it arrives, and the person who receives the invitation decides whether to take it. An administrator can still reject a request through the admin routes (§14.3), which is what the queue exists for.
 
 ### 14.3 API surface
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/api/access-requests` | none | Request access. Returns `{ id, status: 'pending' }`. |
-| GET | `/api/access-requests/:id` | none | Poll status: `pending` \| `approved` \| `rejected`. |
+| POST | `/api/access-requests` | none | Request access. Invites the address and returns `{ id, status }`. |
+| GET | `/api/access-requests/:id` | none | Poll status: `pending` \| `approved` \| `rejected` \| `failed`. |
 | GET | `/api/admin/access-requests` | admin | List pending requests. |
 | POST | `/api/admin/access-requests/:id/approve` | admin | Approve — writes the approval blob. |
 | POST | `/api/admin/access-requests/:id/reject` | admin | Reject — clears the request. |
@@ -280,13 +280,16 @@ One blob per item, so no read-modify-write race exists — the `library.json` ra
 
 ```
 eurydice-access/
-  requests/{uuid}.json      { id, email, note, requestedAt, status }
+  requests/{uuid}.json      { id, email, note, requestedAt, status, error? }
   approvals/{sha256}.json   { email, approvedAt, approvedBy }
+  state/daily.json          { date, count }
 ```
 
 `eurydice-access` is a **shared** container, not a per-user one: the requester has no Entra account yet, so there is no alias to namespace by. It is created on demand by the managed identity, the same way `user-{alias}` containers are (`api/src/services/blobStorage.ts:78`).
 
 Blob names are the hex SHA-256 of the normalised (trimmed, lowercased) address, so a container listing does not disclose who asked. The address itself lives in the blob body.
+
+`state/daily.json` counts the accounts created today. It is the one bound that does not depend on the caller: a per-IP limit is free to bypass with more addresses, and a per-address limit is free to bypass with more addresses, but the day's total is the same whoever asks.
 
 ### 14.5 The access gate
 
@@ -320,9 +323,15 @@ Two details that are easy to get wrong:
 | Body size | 4 KB for this route only |
 | Validation | `zod` — email format, note ≤ 500 characters, control characters stripped |
 | Domain restriction | `ACCESS_REQUEST_ALLOWED_DOMAINS` (optional) |
+| Open requests per address | `MAX_OPEN_REQUESTS_PER_ADDRESS`, default 1 |
+| Accounts per day | `MAX_NEW_ACCOUNTS_PER_DAY`, default 50 |
 | Kill switch | `ACCESS_REQUEST_ENABLED` |
 
 The response is the same shape whether or not the address is already approved or already a tenant member, so the endpoint cannot be used to probe who has an account. The status endpoint tells the truth, but only to a holder of the unguessable id.
+
+The per-IP limit is the weakest of these, because an attacker with many addresses gets a fresh allowance from each. The per-address limit and the daily total are what actually bound the damage, and the daily total is the only one that holds however the traffic is distributed.
+
+**A request that cannot be invited is not an account.** The invitation is redeemed by the person in their own browser, so spam produces pending invitations rather than working accounts — an attacker needs a working mailbox per address, which is what makes the daily total affordable.
 
 ### 14.8 Client behaviour
 
@@ -335,9 +344,17 @@ No external browser is involved, so the Electron main process needs no change: t
 
 ### 14.9 Entra invitation
 
-Approval and invitation are separate steps, and the invitation is manual: the administrator creates the user in the Entra admin centre (or sends a guest invitation) and Entra emails them the account details. A guest of the tenant signs in against the same single-tenant authority and receives a token whose `tid` is the resource tenant, so the existing validation (§4) applies unchanged.
+**The invitation is automatic.** A request does not create an account in Eurydice; it creates a **guest invitation** in the tenant, and Entra emails the person a redemption link. The tenant stays closed to self-service sign-up: a guest is *invited*, never self-registered.
 
-Automating the invitation with Graph `POST /v1.0/invites` is deferred. It would need a new **application** permission (`User.ReadWrite.All`) with admin consent, and `AZURE_CLIENT_SECRET` would have to be added to `hydrateSecrets` (`api/src/services/secrets.ts:136`), which currently resolves only the alias pepper and the storage account key. Graph must never be called from the unauthenticated request endpoint — only from the admin-only approve endpoint.
+The API calls Graph `POST /v1.0/invitations` with the `User.Invite.All` application permission, which is the least privileged permission that can send an invitation. It needs a client secret of its own, resolved from Key Vault as `AZURE_GRAPH_CLIENT_SECRET` (`api/src/services/secrets.ts`).
+
+The guest is **not usable until the invitation is redeemed**, and only then can they sign in — a guest of the tenant signs in against the same single-tenant authority and receives a token whose `tid` is the resource tenant, so the existing validation (§4) applies unchanged.
+
+Entra rewrites the local part of a guest's user principal name, so `a.b@example.com` becomes `a_b_example.com#EXT#@tenant.onmicrosoft.com`. The approval is therefore recorded against **both** the invited address and the principal name, because a token may carry either.
+
+The redemption lands on `GET /invited`, which says what to do next: the app is a desktop application, so there is no web page to return to.
+
+Graph is called from the request handler and nowhere else. The secret is only ever read from the app's own configuration.
 
 ### 14.10 Entra configuration
 
@@ -348,7 +365,9 @@ Automating the invitation with Graph `POST /v1.0/invites` is deferred. It would 
 | The app registration | Delegated scope `access-as-user` on `api://{clientId}`, configured against its own resource | the client asks for `<audience>/.default`, which resolves to the permissions configured against that resource; without one there is nothing for the scope to resolve to (§4) |
 | The app registration | **Tenant-wide admin consent** for that scope | an invited guest is consented nothing by default and would fail with `AADSTS65001` on first sign-in |
 | The app registration | **No** Azure Storage delegated permission | it would grant standing delegated access to Storage for a code path that stays dead (§4) |
+| The app registration | **Application** permission `User.Invite.All`, tenant-wide admin consent | lets the API send guest invitations (§14.9) |
 | Tenant | Self-service sign-up **off** | see §14.1 |
+| Tenant | B2B invitations **enabled** | Graph answers 403 for an app-only token otherwise |
 
 The application calls its own API, so the registration has to list its own scope against its own resource. The portal's *My APIs* picker will not list a registration itself — add it with a Graph `PATCH` on `requiredResourceAccess`, or grant the consent with a Graph `POST` on `oauth2PermissionGrants`.
 

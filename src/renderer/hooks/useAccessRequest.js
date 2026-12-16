@@ -73,7 +73,7 @@ export function useAccessRequest() {
   }, [requestId])
 
   useEffect(() => {
-    if (!requestId || status === 'approved' || status === 'rejected') return
+    if (!requestId || status === 'approved' || status === 'rejected' || status === 'failed') return
 
     let cancelled = false
 
@@ -84,7 +84,11 @@ export function useAccessRequest() {
       }
       try {
         const result = await apiClient.getAccessRequestStatus(requestId)
-        if (!cancelled) setStatus(result.status)
+        if (cancelled) return
+        setStatus(result.status)
+        if (result.status === 'failed' && result.error) {
+          setError(result.error)
+        }
       } catch {
         // A transient failure must not end the poll; the next tick retries.
       }

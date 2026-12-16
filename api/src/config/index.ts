@@ -15,6 +15,14 @@ export interface Config {
     clientSecret?: string
     aliasPepper: string
   }
+  graph: {
+    clientSecret?: string
+    inviteRedirectUrl?: string
+  }
+  limits: {
+    maxNewAccountsPerDay: number
+    maxOpenRequestsPerAddress: number
+  }
   cors: {
     origins: string[]
   }
@@ -114,6 +122,14 @@ export function loadConfig(): Config {
       issuer: process.env.AZURE_API_ISSUER || '',
       clientSecret: process.env.AZURE_CLIENT_SECRET,
       aliasPepper: process.env.AZURE_ALIAS_PEPPER || '',
+    },
+    graph: {
+      clientSecret: process.env.AZURE_GRAPH_CLIENT_SECRET,
+      inviteRedirectUrl: process.env.INVITE_REDIRECT_URL,
+    },
+    limits: {
+      maxNewAccountsPerDay: parseInt(process.env.MAX_NEW_ACCOUNTS_PER_DAY || '50', 10),
+      maxOpenRequestsPerAddress: parseInt(process.env.MAX_OPEN_REQUESTS_PER_ADDRESS || '1', 10),
     },
     cors: {
       origins: corsOrigins.length > 0 ? corsOrigins : DEFAULT_CORS_ORIGINS,

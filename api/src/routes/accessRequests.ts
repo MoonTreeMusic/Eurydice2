@@ -2,8 +2,8 @@ import express, { Request, Response, Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { config } from '../config/index.js'
 import { domainAllowed, submitSchema } from '../services/accessRequestInput.js'
+import { requestAccess } from '../services/accountRequests.js'
 import {
-  createAccessRequest,
   getAccessRequest,
   isApproved,
   isValidRequestId,
@@ -75,16 +75,47 @@ router.post('/', async (req: Request, res: Response) => {
   }
 
   try {
-    const request = await createAccessRequest(email, note)
-    // The same shape is returned whether or not the address is already approved
-    // or already a tenant member, so the endpoint cannot be used to probe who
-    // has an account (DESIGN.md §14.7).
-    res.status(201).json({ id: request.id, status: 'pending' })
+    const redirectUrl = config.graph.inviteRedirectUrl || `${req.protocol}://${req.get('host')}/invited`
+    const outcome = await requestAccess(email, note, redirectUrl)
+
+    switch (outcome.kind) {
+      case 'dailyLimit':
+        res.status(429).json({
+          error: 'DailyLimitReached',
+          message: `The daily limit of ${outcome.limit} new accounts has been reached. Please try again tomorrow.`,
+          statusCode: 429,
+        })
+        return
+
+      case 'addressLimit':
+        res.status(429).json({
+          error: 'RequestAlreadyPending',
+          message: 'A request for this address is already in progress.',
+          statusCode: 429,
+        })
+        return
+
+      case 'inviteFailed':
+        res.status(502).json({
+          error: 'InvitationFailed',
+          message: `The invitation could not be sent: ${outcome.reason}`,
+          statusCode: 502,
+        })
+        return
+
+      case 'existing':
+      case 'created':
+        // The same shape is returned whether or not the address is already
+        // approved or already a tenant member, so the endpoint cannot be used
+        // to probe who has an account (DESIGN.md §14.7).
+        res.status(201).json({ id: outcome.request.id, status: outcome.request.status })
+        return
+    }
   } catch (error) {
-    console.error('Could not record access request:', (error as Error).message)
+    console.error('Could not grant access:', (error as Error).message)
     res.status(500).json({
       error: 'InternalServerError',
-      message: 'Could not record the access request',
+      message: 'Could not grant access',
       statusCode: 500,
     })
   }
@@ -118,8 +149,10 @@ router.get('/:id', async (req: Request, res: Response) => {
     }
 
     // Only the status is returned, never the address: possession of the
-    // unguessable id is what authorises seeing it.
-    res.json({ id: request.id, status })
+    // unguessable id is what authorises seeing it. A failure reason is
+    // included, because it is the only thing that tells the person why their
+    // invitation did not arrive.
+    res.json({ id: request.id, status, error: request.error })
   } catch (error) {
     console.error('Could not read access request:', (error as Error).message)
     res.status(500).json({
