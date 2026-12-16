@@ -16,7 +16,6 @@ export interface Config {
     aliasPepper: string
   }
   graph: {
-    clientSecret?: string
     inviteRedirectUrl?: string
   }
   limits: {
@@ -124,7 +123,6 @@ export function loadConfig(): Config {
       aliasPepper: process.env.AZURE_ALIAS_PEPPER || '',
     },
     graph: {
-      clientSecret: process.env.AZURE_GRAPH_CLIENT_SECRET,
       inviteRedirectUrl: process.env.INVITE_REDIRECT_URL,
     },
     limits: {

@@ -1,7 +1,8 @@
+import { DefaultAzureCredential, ManagedIdentityCredential } from '@azure/identity'
+import type { TokenCredential } from '@azure/core-auth'
 import { config } from '../config/index.js'
 
 const GRAPH_ROOT = 'https://graph.microsoft.com/v1.0'
-const LOGIN_ROOT = 'https://login.microsoftonline.com'
 
 export interface GraphError extends Error {
   status?: number
@@ -17,49 +18,60 @@ export interface InvitedGuest {
 let cachedToken: { value: string; expiresAt: number } | undefined
 
 /**
- * A client-credentials token for Microsoft Graph.
+ * Forgets the cached Graph token.
  *
- * The token is cached until shortly before it expires. Graph rejects an
+ * The token is cached for the life of the process, which also fixes the
+ * identity it was issued for. Tests need to change that.
+ */
+export function resetGraphTokenCache(): void {
+  cachedToken = undefined
+}
+
+/**
+ * The identity the API invites people as.
+ *
+ * The App Service's managed identity holds the `User.Invite.All` app role on
+ * Microsoft Graph, so nothing has to be stored: there is no client secret in
+ * Key Vault and no credential in the app settings.
+ */
+function graphCredential(): TokenCredential {
+  if (config.azure.managedIdentityClientId) {
+    return new ManagedIdentityCredential(config.azure.managedIdentityClientId)
+  }
+
+  // Local development has no managed identity, so the developer's own
+  // credential is used instead. It needs Graph permissions of its own.
+  return new DefaultAzureCredential()
+}
+
+/**
+ * A token for Microsoft Graph.
+ *
+ * The token is cached until shortly before it expires. Graph refuses an
  * app-only token if B2B invitations are disabled on the tenant, and answers
- * 403 for a service principal without `User.Invite.All`.
+ * 403 when the identity does not hold `User.Invite.All`.
  */
 async function graphToken(): Promise<string> {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) {
     return cachedToken.value
   }
 
-  const secret = config.graph.clientSecret
-  if (!secret) {
+  const credential = graphCredential()
+  const accessToken = await credential.getToken('https://graph.microsoft.com/.default')
+
+  if (!accessToken) {
     throw new Error(
-      'AZURE_GRAPH_CLIENT_SECRET is not configured, so access requests cannot be granted.'
+      'Could not get a Graph token. The managed identity needs the User.Invite.All app role on ' +
+        'Microsoft Graph, and the tenant needs B2B invitations enabled.'
     )
   }
 
-  const body = new URLSearchParams({
-    client_id: config.auth.clientId,
-    client_secret: secret,
-    scope: 'https://graph.microsoft.com/.default',
-    grant_type: 'client_credentials',
-  })
-
-  const response = await fetch(`${LOGIN_ROOT}/${config.auth.tenantId}/oauth2/v2.0/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  })
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '')
-    throw graphError(response.status, `Could not get a Graph token: ${response.status} ${detail}`)
-  }
-
-  const payload = (await response.json()) as { access_token: string; expires_in: number }
   cachedToken = {
-    value: payload.access_token,
-    expiresAt: Date.now() + payload.expires_in * 1000,
+    value: accessToken.token,
+    expiresAt: accessToken.expiresOnTimestamp,
   }
 
-  return payload.access_token
+  return accessToken.token
 }
 
 function graphError(status: number, message: string): GraphError {
@@ -105,7 +117,9 @@ export async function inviteGuest(
     const detail = await response.text().catch(() => '')
     throw graphError(
       response.status,
-      `Could not invite ${email}: ${response.status} ${detail}`
+      `Could not invite ${email}: ${response.status} ${detail}. ` +
+        'The inviting identity needs the User.Invite.All app role on Microsoft Graph, and ' +
+        'the tenant needs B2B invitations enabled.'
     )
   }
 

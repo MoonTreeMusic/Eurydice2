@@ -59,11 +59,10 @@ cd api; npm run test   # Vitest
 | Variable | Purpose |
 |---|---|
 | `AZURE_ALIAS_PEPPER` | HMAC key for mapping an Entra oid to an opaque alias. **Must be identical across environments serving the same users, and must not be derived from the storage account key.** |
-| `AZURE_MI_CLIENT_ID` | Client id of the user-assigned managed identity. Enables blob data operations via Entra RBAC. |
+| `AZURE_MI_CLIENT_ID` | Client id of the user-assigned managed identity. Enables blob data operations via Entra RBAC, and it is the identity the API invites people as — it needs the `User.Invite.All` app role on Microsoft Graph. |
 | `AZURE_STORAGE_ACCOUNT_KEY` | **Local development only** — the fallback when there is no managed identity. Neither deployed app needs it (DESIGN.md §7). |
 | `AZURE_API_AUDIENCE` | Must be `api://<client-id>`; this is the token's audience. The client derives its scope from it as `<audience>/.default`. |
 | `AZURE_API_ISSUER` | `https://login.microsoftonline.com/{tenant}/v2.0`. The literal placeholder `your_tenant` silently rejects every token. |
-| `AZURE_GRAPH_CLIENT_SECRET` | Client secret for the Graph B2B invitations. Needs `User.Invite.All` as an **application** permission with tenant-wide admin consent, and B2B invitations enabled on the tenant. |
 | `INVITE_REDIRECT_URL` | Where a redeemed invitation lands. Defaults to the API's own `GET /invited`. |
 | `MAX_NEW_ACCOUNTS_PER_DAY` | How many accounts may be created in a day. Default 50. This is the bound that holds however the traffic is distributed. |
 | `MAX_OPEN_REQUESTS_PER_ADDRESS` | How many open requests one address may have. Default 1. |
@@ -128,7 +127,6 @@ Build it with `npm ci --omit=dev --prefix <staging>` and zip it with forward sla
 App Service does not resolve Key Vault references on these apps — the reference string reaches the container unchanged. The API resolves them itself at startup with its managed identity (`api/src/services/secrets.ts`), so the app setting keeps the reference form:
 ```
 AZURE_ALIAS_PEPPER=@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceAliasPepper)
-AZURE_GRAPH_CLIENT_SECRET=@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceGraphClientSecret)
 ```
 An unresolved reference stops the app with an explicit reason instead of starting with the wrong value.
 
@@ -145,7 +143,6 @@ az role assignment create --role "Key Vault Secrets User" --assignee <mi-object-
 az webapp config appsettings set -g <rg> -n <app> --settings `
   KEYVAULTREFERENCEIDENTITY=<mi-client-id> `
   AZURE_ALIAS_PEPPER="@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceAliasPepper)" `
-  AZURE_GRAPH_CLIENT_SECRET="@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/EurydiceGraphClientSecret)" `
   AZURE_MI_CLIENT_ID=<mi-client-id>
 ```
 
@@ -155,6 +152,24 @@ The app's managed identity needs **Storage Blob Data Owner** (Data Contributor c
 az role assignment create --role "Storage Blob Data Owner" --assignee <mi-object-id> `
   --scope /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Storage/storageAccounts/<account>
 ```
+
+### Graph RBAC
+The same managed identity invites people into the tenant, so it needs the **`User.Invite.All`** app role on Microsoft Graph. There is **no client secret** for this — the identity is the credential.
+
+```powershell
+# The Graph service principal and the app role id for User.Invite.All
+$graphSp = az graph sp list --filter "appId eq '00000003-0000-0000-c000-000000000000'" --query "[0].id" -o tsv
+$role = az graph sp list --filter "appId eq '00000003-0000-0000-c000-000000000000'" `
+  --query "[0].appRoles[?value=='User.Invite.All'].id" -o tsv
+
+# The managed identity, as a service principal
+$mi = az graph sp list --filter "appId eq '<mi-client-id>'" --query "[0].id" -o tsv
+
+az graph rest --method POST --url "https://graph.microsoft.com/v1.0/servicePrincipals/$mi/appRoleAssignments" `
+  --body "{\"principalId\":\"$mi\",\"resourceId\":\"$graphSp\",\"appRoleId\":\"$role\"}"
+```
+
+The tenant also needs **B2B invitations enabled**, or Graph refuses an app-only token.
 
 ### Deploy API
 ```powershell

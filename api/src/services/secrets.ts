@@ -139,7 +139,4 @@ export async function hydrateSecrets(): Promise<void> {
 
   config.azure.storageAccountKey =
     (await resolveSecret(config.azure.storageAccountKey)) ?? config.azure.storageAccountKey
-
-  config.graph.clientSecret =
-    (await resolveSecret(config.graph.clientSecret)) ?? config.graph.clientSecret
 }

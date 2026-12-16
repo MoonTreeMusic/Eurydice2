@@ -346,15 +346,15 @@ No external browser is involved, so the Electron main process needs no change: t
 
 **The invitation is automatic.** A request does not create an account in Eurydice; it creates a **guest invitation** in the tenant, and Entra emails the person a redemption link. The tenant stays closed to self-service sign-up: a guest is *invited*, never self-registered.
 
-The API calls Graph `POST /v1.0/invitations` with the `User.Invite.All` application permission, which is the least privileged permission that can send an invitation. It needs a client secret of its own, resolved from Key Vault as `AZURE_GRAPH_CLIENT_SECRET` (`api/src/services/secrets.ts`).
+The API calls Graph `POST /v1.0/invitations` with the `User.Invite.All` app role. **The identity is the credential**: the App Service's managed identity holds that app role on Microsoft Graph, so there is no client secret, no certificate, and no credential in the app settings at all. A client secret would have been a directory-wide bearer string for the narrow job of sending one invitation, which is a poor trade.
 
-The guest is **not usable until the invitation is redeemed**, and only then can they sign in — a guest of the tenant signs in against the same single-tenant authority and receives a token whose `tid` is the resource tenant, so the existing validation (§4) applies unchanged.
+Locally there is no managed identity, so the developer's own credential is used instead — it needs Graph permissions of its own.
 
 Entra rewrites the local part of a guest's user principal name, so `a.b@example.com` becomes `a_b_example.com#EXT#@tenant.onmicrosoft.com`. The approval is therefore recorded against **both** the invited address and the principal name, because a token may carry either.
 
 The redemption lands on `GET /invited`, which says what to do next: the app is a desktop application, so there is no web page to return to.
 
-Graph is called from the request handler and nowhere else. The secret is only ever read from the app's own configuration.
+Graph is called from the request handler and nowhere else.
 
 ### 14.10 Entra configuration
 
@@ -365,7 +365,8 @@ Graph is called from the request handler and nowhere else. The secret is only ev
 | The app registration | Delegated scope `access-as-user` on `api://{clientId}`, configured against its own resource | the client asks for `<audience>/.default`, which resolves to the permissions configured against that resource; without one there is nothing for the scope to resolve to (§4) |
 | The app registration | **Tenant-wide admin consent** for that scope | an invited guest is consented nothing by default and would fail with `AADSTS65001` on first sign-in |
 | The app registration | **No** Azure Storage delegated permission | it would grant standing delegated access to Storage for a code path that stays dead (§4) |
-| The app registration | **Application** permission `User.Invite.All`, tenant-wide admin consent | lets the API send guest invitations (§14.9) |
+| The app registration | **No** client secret | the managed identity is the credential for Graph (§14.9) |
+| The managed identity | **`User.Invite.All`** app role on Microsoft Graph | lets the API send guest invitations with no credential of its own (§14.9) |
 | Tenant | Self-service sign-up **off** | see §14.1 |
 | Tenant | B2B invitations **enabled** | Graph answers 403 for an app-only token otherwise |
 
