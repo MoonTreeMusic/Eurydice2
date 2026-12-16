@@ -92,7 +92,7 @@ The API itself never inspects `scp` (`api/src/middleware/auth.ts`) — it valida
 
 **The Azure Storage delegated permission must not be granted** under the current storage model. Granting it would give the app a standing, tenant-wide delegated grant to Storage on behalf of every signed-in user, for a code path that stays dead while the managed identity or the account key is configured.
 
-**Sign-up is invite-only.** The tenant does **not** enable self-service sign-up, so a new person cannot exist in Entra until an administrator creates or invites their account. The app therefore offers an *access request* flow rather than a sign-up form, and the tenant membership is the primary gate — see §14.
+**Sign-up is invite-only.** Entra admits nobody into the tenant by email validation from outside its verified domains, so a new person cannot exist in Entra until an administrator creates their account or the access-request flow invites them. The app therefore offers an *access request* flow rather than a sign-up form, and the tenant membership is the primary gate — see §14.
 
 ## 5. Identifier policy
 
@@ -207,7 +207,7 @@ eurydice/
 | Production deploys | Manual approval gate | planned (P5) |
 | Electron builds in CI | Deferred | planned |
 | Account model | Invite-only: request in-app, the address is invited automatically (§14) | active |
-| Tenant self-service sign-up | **Disabled** — the tenant stays closed and membership is granted by invitation | active |
+| Tenant sign-up by email validation | **Bounded by the verified domains** — a mailbox at a verified domain may join uninvited; everyone else enters by invitation | active |
 | Access approval store | Shared blob container `eurydice-access`, keyed by hashed email | active |
 | Approval binding | By **email**, not alias — the requester has no Entra identity yet | active |
 | Revocation | Delete the approval blob; the Entra account is left untouched | planned |
@@ -233,16 +233,16 @@ eurydice/
 
 Eurydice has no user database and never will: the Entra `oid` is the only identity (§5) and no password is ever handled by the app. A user "creates an account" by being **invited into the Entra tenant**, and the app provisions their library on their first authenticated request.
 
-The tenant stays **closed**. Self-service sign-up (SSPR) is **not** enabled, and the app registrations remain *Accounts in this organizational directory only*. Two consequences shape everything below:
+The tenant stays **closed to anyone outside its verified domains**. Entra can admit a person by email validation, but only when their address is at a **verified domain** — the knob is `allowEmailVerifiedUsersToJoinOrganization`, and the tenant's verified domains are `jmooretenorgmail.onmicrosoft.com` and `moontreegamestudios.com`. The app registrations remain *Accounts in this organizational directory only*, so Entra issues a token only to a member or a guest. Two consequences shape everything below:
 
-1. A new person cannot sign in until an administrator has created or invited their Entra account. The app therefore cannot self-serve sign-up; it can only **request access**.
-2. Because membership in the tenant is granted by an administrator, tenant membership is the primary gate. The application-level gate (§14.5) exists to make approval explicit, revocable and auditable.
+1. A new person can sign in only if an administrator created their account, the access-request flow invited them, or they hold a mailbox at a verified domain. The app therefore cannot self-serve sign-up; it can only **request access**.
+2. Because membership in the tenant is granted by invitation (or by holding a verified-domain mailbox), tenant membership is the primary gate. The application-level gate (§14.5) exists to make approval explicit, revocable and auditable.
 
 The alternative designs were considered and rejected:
 
 | Design | Rejected because |
 |---|---|
-| Tenant self-service sign-up (SSPR) | Lets anyone who reaches the sign-up page become a tenant member; the allowlist then becomes load-bearing rather than advisory. |
+| Tenant sign-up open to every email address | Lets anyone who reaches the sign-up page become a tenant member; the allowlist then becomes load-bearing rather than advisory. |
 | Multi-tenant app + "Any Microsoft account" | Requires the API to validate tokens from an unbounded set of tenants (§4), widening the attack surface for no benefit at this scale. |
 | Eurydice-local accounts (email + password) | Contradicts §4 and §5, and introduces password storage, reset and verification flows into a client that currently has none. |
 
@@ -344,7 +344,7 @@ No external browser is involved, so the Electron main process needs no change: t
 
 ### 14.9 Entra invitation
 
-**The invitation is automatic.** A request does not create an account in Eurydice; it creates a **guest invitation** in the tenant, and Entra emails the person a redemption link. The tenant stays closed to self-service sign-up: a guest is *invited*, never self-registered.
+**The invitation is automatic.** A request does not create an account in Eurydice; it creates a **guest invitation** in the tenant, and Entra emails the person a redemption link. A guest is *invited*, never self-registered: the tenant admits nobody from outside its verified domains on their own.
 
 The API calls Graph `POST /v1.0/invitations` with the `User.Invite.All` app role. **The identity is the credential**: the App Service's managed identity holds that app role on Microsoft Graph, so there is no client secret, no certificate, and no credential in the app settings at all. A client secret would have been a directory-wide bearer string for the narrow job of sending one invitation, which is a poor trade.
 
@@ -367,7 +367,7 @@ Graph is called from the request handler and nowhere else.
 | The app registration | **No** Azure Storage delegated permission | it would grant standing delegated access to Storage for a code path that stays dead (§4) |
 | The app registration | **No** client secret | the managed identity is the credential for Graph (§14.9) |
 | The managed identity | **`User.Invite.All`** app role on Microsoft Graph | lets the API send guest invitations with no credential of its own (§14.9) |
-| Tenant | Self-service sign-up **off** | see §14.1 |
+| Tenant | Sign-up by email validation **bounded by the verified domains** | a mailbox at a verified domain may join uninvited; anyone else needs an invitation (§14.1) |
 | Tenant | B2B invitations **enabled** | Graph answers 403 for an app-only token otherwise |
 
 The application calls its own API, so the registration has to list its own scope against its own resource. The portal's *My APIs* picker will not list a registration itself — add it with a Graph `PATCH` on `requiredResourceAccess`, or grant the consent with a Graph `POST` on `oauth2PermissionGrants`.
