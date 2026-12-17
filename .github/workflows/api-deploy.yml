@@ -1,16 +1,14 @@
 name: Lint and Test Eurydice API
 
+# No path filter: this is a required check, and a required check that does not
+# report on a pull request blocks that pull request for ever.
 on:
   push:
     branches:
       - main
-    paths:
-      - 'api/**'
   pull_request:
     branches:
       - main
-    paths:
-      - 'api/**'
 
 jobs:
   lint-and-test:
