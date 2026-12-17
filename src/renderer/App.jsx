@@ -340,13 +340,27 @@ export default function App() {
     if (accessRequest.status === 'approved') {
       return (
         <div className="access-status">
-          <p>You&apos;ve been approved — sign in now.</p>
+          <p>Your account is ready. Check your email for the invitation, then sign in.</p>
           <div className="access-actions">
             <button className="btn-icon btn-primary" onClick={handleLogin}>
               Sign in with Microsoft
             </button>
             <button className="btn-icon" onClick={accessRequest.clear}>
               Start over
+            </button>
+          </div>
+        </div>
+      )
+    }
+
+    if (accessRequest.status === 'failed') {
+      return (
+        <div className="access-status">
+          <p>We could not send your invitation.</p>
+          {accessRequest.error && <p className="access-hint">{accessRequest.error}</p>}
+          <div className="access-actions">
+            <button className="btn-icon" onClick={accessRequest.clear}>
+              Request again
             </button>
           </div>
         </div>
@@ -369,10 +383,7 @@ export default function App() {
     if (accessRequest.requestId) {
       return (
         <div className="access-status">
-          <p>
-            Your request is pending. Once an administrator approves it, Microsoft will email you
-            about setting up your account.
-          </p>
+          <p>Your invitation is on its way. Microsoft will email you a link to accept it.</p>
           <div className="access-actions">
             {accessRequest.pollExpired ? (
               <button className="btn-icon" onClick={accessRequest.refresh}>

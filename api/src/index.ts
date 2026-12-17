@@ -61,6 +61,26 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', env: config.env })
 })
 
+/**
+ * Where a B2B invitation lands after it is redeemed.
+ *
+ * The app is a desktop application, so there is no web page to return to. This
+ * says what happened and what to do next.
+ */
+app.get('/invited', (_req, res) => {
+  res.type('html').send(
+    `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Eurydice</title></head>
+  <body style="font-family:system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem;line-height:1.6">
+    <h1 style="font-size:1.4rem">Your Eurydice account is ready</h1>
+    <p>You have been added to the Eurydice directory. Open the Eurydice app and sign in with the same address you were invited on.</p>
+    <p>If you have not seen the invitation email, look in your spam folder.</p>
+  </body>
+</html>`
+  )
+})
+
 // Identity of the signed-in user. Deliberately exposes the opaque alias and
 // never the Entra object id.
 app.get(

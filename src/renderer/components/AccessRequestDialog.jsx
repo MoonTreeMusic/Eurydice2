@@ -19,7 +19,8 @@ export function AccessRequestDialog({ isSubmitting, error, onSubmit, onCancel })
           Request access
         </label>
         <p className="modal-help">
-          Eurydice is invite-only. Leave your work address and an administrator will review it.
+          Eurydice is invite-only. Leave your email address and we will invite you to the
+          directory.
         </p>
         <input
           id="access-request-email"

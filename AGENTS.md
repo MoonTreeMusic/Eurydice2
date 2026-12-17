@@ -52,17 +52,20 @@ cd api; npm run test   # Vitest
 
 ## Environment Files
 - **Root `.env`**: Frontend config (`VITE_AZURE_*`, `VITE_API_BASE_URL`, `VITE_AZURE_REDIRECT_URI`)
-- **`api/.env`**: Backend config (`AZURE_*`, `FFPROBE_PATH`, `CORS_ORIGINS`, `MAX_REQUEST_BODY_SIZE`)
+- **`api/.env`**: Backend config (`AZURE_*`, `FFPROBE_PATH`, `CORS_ORIGINS`, `MAX_REQUEST_BODY_SIZE`, `MAX_NEW_ACCOUNTS_PER_DAY`)
 - Both must exist and be properly configured. Both are gitignored — only `.env.example` files are tracked.
 
 ### Backend environment variables
 | Variable | Purpose |
 |---|---|
 | `AZURE_ALIAS_PEPPER` | HMAC key for mapping an Entra oid to an opaque alias. **Must be identical across environments serving the same users, and must not be derived from the storage account key.** |
-| `AZURE_MI_CLIENT_ID` | Client id of the user-assigned managed identity. Enables blob data operations via Entra RBAC. |
+| `AZURE_MI_CLIENT_ID` | Client id of the user-assigned managed identity. Enables blob data operations via Entra RBAC, and it is the identity the API invites people as — it needs the `User.Invite.All` app role on Microsoft Graph. |
 | `AZURE_STORAGE_ACCOUNT_KEY` | **Local development only** — the fallback when there is no managed identity. Neither deployed app needs it (DESIGN.md §7). |
 | `AZURE_API_AUDIENCE` | Must be `api://<client-id>`; this is the token's audience. The client derives its scope from it as `<audience>/.default`. |
 | `AZURE_API_ISSUER` | `https://login.microsoftonline.com/{tenant}/v2.0`. The literal placeholder `your_tenant` silently rejects every token. |
+| `INVITE_REDIRECT_URL` | Where a redeemed invitation lands. Defaults to the API's own `GET /invited`. |
+| `MAX_NEW_ACCOUNTS_PER_DAY` | How many accounts may be created in a day. Default 50. This is the bound that holds however the traffic is distributed. |
+| `MAX_OPEN_REQUESTS_PER_ADDRESS` | How many open requests one address may have. Default 1. |
 | `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. **Neither deployed app sets it**, so a packaged Electron app (which loads over `file://` and sends `Origin: null`) is blocked — see DESIGN.md §2.2. |
 | `MAX_REQUEST_BODY_SIZE` | Defaults to `30mb` (the App Service cap). It is also the per-file upload limit. Raise it locally while testing large files. |
 
@@ -149,6 +152,24 @@ The app's managed identity needs **Storage Blob Data Owner** (Data Contributor c
 az role assignment create --role "Storage Blob Data Owner" --assignee <mi-object-id> `
   --scope /subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Storage/storageAccounts/<account>
 ```
+
+### Graph RBAC
+The same managed identity invites people into the tenant, so it needs the **`User.Invite.All`** app role on Microsoft Graph. There is **no client secret** for this — the identity is the credential.
+
+```powershell
+# The Graph service principal and the app role id for User.Invite.All
+$graphSp = az graph sp list --filter "appId eq '00000003-0000-0000-c000-000000000000'" --query "[0].id" -o tsv
+$role = az graph sp list --filter "appId eq '00000003-0000-0000-c000-000000000000'" `
+  --query "[0].appRoles[?value=='User.Invite.All'].id" -o tsv
+
+# The managed identity, as a service principal
+$mi = az graph sp list --filter "appId eq '<mi-client-id>'" --query "[0].id" -o tsv
+
+az graph rest --method POST --url "https://graph.microsoft.com/v1.0/servicePrincipals/$mi/appRoleAssignments" `
+  --body "{\"principalId\":\"$mi\",\"resourceId\":\"$graphSp\",\"appRoleId\":\"$role\"}"
+```
+
+The tenant also needs **B2B invitations enabled**, or Graph refuses an app-only token.
 
 ### Deploy API
 ```powershell
