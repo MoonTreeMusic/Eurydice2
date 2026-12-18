@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { TrackTable } from './TrackTable'
-import { trackMatchesQuery } from '../../shared/search'
+import { trackMatchesQuery } from '@eurydice/core'
 
 // Lists user playlists, allows creating/deleting them, and shows the tracks of
 // the selected playlist (reorder + remove persist to the library).

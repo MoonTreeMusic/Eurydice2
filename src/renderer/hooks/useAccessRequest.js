@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { apiClient } from '../api/client'
+import { apiClient } from '@eurydice/core'
 
 const STORAGE_KEY = 'eurydice.accessRequestId'
 const POLL_INTERVAL_MS = 15_000

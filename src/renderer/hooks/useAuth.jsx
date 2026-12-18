@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import { apiClient } from '../api/client'
+import { apiClient } from '@eurydice/core'
 
 const AuthContext = createContext(null)
 

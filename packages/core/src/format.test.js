@@ -1,4 +1,4 @@
-import { formatDuration } from '../src/shared/format'
+import { formatDuration } from './format'
 
 describe('formatDuration', () => {
   it('formats seconds into mm:ss', () => {

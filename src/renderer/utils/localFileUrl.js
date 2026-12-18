@@ -1,10 +1,3 @@
-export function formatDuration(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
-  const mins = Math.floor(seconds / 60)
-  const secs = Math.floor(seconds % 60)
-  return `${mins}:${secs.toString().padStart(2, '0')}`
-}
-
 // Build a `file://` URL for an absolute filesystem path so it can be used as
 // an <audio>/<video> source. Custom schemes are rejected by Chromium's media
 // "URL safety check", so we use the built-in file: scheme (the renderer runs
@@ -13,6 +6,9 @@ export function formatDuration(seconds) {
 // lands in the path, leaves the drive-letter colon literal (matching Node's
 // pathToFileURL), and percent-encodes other segments so spaces, `#`, `?`,
 // etc. in filenames don't corrupt the URL.
+//
+// This is a desktop concern: it reads the local file system, which the mobile
+// app does not have.
 export function localFileUrl(absPath) {
   const normalized = absPath.replace(/\\/g, '/')
   const withLeadingSlash = normalized.startsWith('/') ? normalized : `/${normalized}`

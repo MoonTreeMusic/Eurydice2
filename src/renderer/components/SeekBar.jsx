@@ -1,5 +1,5 @@
 import { useRef, useState, useCallback } from 'react'
-import { formatDuration } from '../../shared/format'
+import { formatDuration } from '@eurydice/core'
 
 export function SeekBar({ currentTime, duration, onSeek }) {
   const trackRef = useRef(null)

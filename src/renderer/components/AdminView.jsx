@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { apiClient } from '../api/client'
+import { apiClient } from '@eurydice/core'
 
 function formatRequestedAt(value) {
   if (!value) return ''

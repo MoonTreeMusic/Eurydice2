@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { TrackTable } from './TrackTable'
-import { trackMatchesQuery } from '../../shared/search'
+import { trackMatchesQuery } from '@eurydice/core'
 
 // Flat, searchable list of every track in the library.
 export function LibraryView({ tracks, query, currentTrack, onPlayTrack, menuProps }) {

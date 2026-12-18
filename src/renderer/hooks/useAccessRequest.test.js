@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act, waitFor } from '@testing-library/react'
 
-vi.mock('../api/client', () => ({
+vi.mock('@eurydice/core', () => ({
   apiClient: {
     requestAccess: vi.fn(),
     getAccessRequestStatus: vi.fn(),
@@ -9,7 +9,7 @@ vi.mock('../api/client', () => ({
 }))
 
 import { useAccessRequest } from './useAccessRequest'
-import { apiClient } from '../api/client'
+import { apiClient } from '@eurydice/core'
 
 const STORAGE_KEY = 'eurydice.accessRequestId'
 

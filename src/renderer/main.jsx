@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client'
 import './styles.css'
 import App from './App'
 import { AuthProvider } from './hooks/useAuth'
-import { apiClient } from './api/client'
-import { apiScopeFor } from './api/config'
+import { apiClient } from '@eurydice/core'
+import { apiScopeFor } from '@eurydice/core'
 import { createMsalAuthProvider } from './auth/msalBrowser'
 
 // The API validates `aud` against AZURE_API_AUDIENCE (api://<client-id>), so

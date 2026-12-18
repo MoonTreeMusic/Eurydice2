@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
 import { ContextMenu } from './ContextMenu'
 import { buildTrackMenuItems } from './trackMenu'
-import { formatDuration } from '../../shared/format'
+import { formatDuration } from '@eurydice/core'
 
 // Shared track list used by every view. `tracks` is already filtered/ordered.
 // Menu actions are opt-in via the corresponding props (see buildTrackMenuItems).

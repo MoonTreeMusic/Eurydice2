@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from 'react'
 import { TrackTable } from './TrackTable'
-import { trackMatchesQuery } from '../../shared/search'
+import { trackMatchesQuery } from '@eurydice/core'
 
 function albumKey(artist, album) {
   return `${artist} ${album}`
