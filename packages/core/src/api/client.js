@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-class EurydiceApiClient {
+export class EurydiceApiClient {
   constructor() {
     this.accessToken = null
     this.account = null
