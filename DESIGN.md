@@ -90,7 +90,7 @@ The tests are two suites. The API suite runs under Node and covers `api/src`; th
 
 **Required Entra setup** — **one app registration per environment serves as both the MSAL client and the API resource**: `VITE_AZURE_CLIENT_ID` and `AZURE_CLIENT_ID` are the same GUID, and the audience is `api://{thatGuid}` (§13). Redirect URIs for `http://localhost:5173` (dev), `eurydice://auth` (packaged desktop), and `msauth://<bundle-id>://auth` (mobile), plus the registered iOS bundle id / Android package.
 
-The client requests the resource's **default scope set**: `src/renderer/api/client.js` builds `scopes: [<audience>/.default]`. A bare resource URI is not a valid scope — Entra splits it at the second slash, reads the resource as `api:/` and the remainder as a scope name, and answers `AADSTS500011` because no resource principal called `api:/` exists. The scope therefore has to name a permission on the resource, and `.default` resolves to the delegated permissions the client has configured against that resource: `access-as-user` (§14.10).
+The client requests the resource's **default scope set**: `packages/core/src/api/config.js` derives `scopes: [<audience>/.default]`. A bare resource URI is not a valid scope — Entra splits it at the second slash, reads the resource as `api:/` and the remainder as a scope name, and answers `AADSTS500011` because no resource principal called `api:/` exists. The scope therefore has to name a permission on the resource, and `.default` resolves to the delegated permissions the client has configured against that resource: `access-as-user` (§14.10).
 
 The API itself never inspects `scp` (`api/src/middleware/auth.ts`) — it validates the signature, `aud`, `iss` and the algorithm and rejects app tokens — so it accepts a token with the right audience whatever scope it carries. The scope matters to Entra, not to the API.
 
@@ -341,7 +341,7 @@ The per-IP limit is the weakest of these, because an attacker with many addresse
 
 ### 14.8 Client behaviour
 
-- The login screen (`src/renderer/App.jsx`) has a **"Request access"** link that opens a small form — address, optional note.
+- The login screen (`apps/desktop/src/App.jsx`) has a **"Request access"** link that opens a small form — address, optional note.
 - After submitting, the client polls `GET /api/access-requests/:id` every 15 s for up to 20 minutes and switches to "You've been approved — sign in now" when the status changes. The id is kept in `localStorage` so the request survives an app restart.
 - The API client carries the API's typed error code, so `403 AccountNotAllowed` renders the pending screen rather than a generic error toast.
 - `/api/me` reporting `provisioned: false` drives a welcome state that prompts for the first scan.

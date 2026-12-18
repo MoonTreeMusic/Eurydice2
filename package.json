@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "npm run dev --workspace @eurydice/desktop",
     "dev:all": "concurrently \"npm run dev\" \"npm --prefix api run dev\"",
+    "start": "npm run dev --workspace @eurydice/desktop",
     "build": "npm run build --workspace @eurydice/desktop",
     "test": "vitest run",
     "test:desktop": "vitest run apps/desktop packages/core",
