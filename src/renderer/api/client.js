@@ -14,132 +14,63 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * Whether this window is the sign-in popup opened by MSAL.
- *
- * MSAL's popup flow works by the *opener* polling the popup's URL for the
- * authorization response and then redeeming it. The popup page must therefore
- * leave the response in its URL and must not process it itself — calling
- * `handleRedirectPromise()` in the popup strips the `?code=` before the opener
- * has read it.
- */
-function isPopupWindow() {
-  return typeof window !== 'undefined' && !!window.opener
-}
-
 class EurydiceApiClient {
   constructor() {
     this.accessToken = null
     this.account = null
-    this.apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000'
-    this.msalInstance = null
-    this.msalReady = null
-    this.handledRedirect = false
+    this.apiBaseUrl = 'http://localhost:3000'
+    this.auth = null
+    this.lastLoginError = null
   }
 
-  get clientId() {
-    return import.meta.env.VITE_AZURE_CLIENT_ID || ''
-  }
-
-  get tenantId() {
-    return import.meta.env.VITE_AZURE_TENANT_ID || ''
-  }
-
-  // The API validates `aud` against AZURE_API_AUDIENCE (api://<client-id>), so
-  // the scope has to carry that same resource URI.
-  get apiAudience() {
-    return import.meta.env.VITE_AZURE_API_AUDIENCE || `api://${this.clientId}`
-  }
-
-  // A bare resource URI is not a valid scope. Entra splits it at the second
-  // slash, reads the resource as "api:/" and the rest as a scope name, and
-  // answers AADSTS500011 because no resource principal called "api:/" exists.
-  // The scope has to name a permission on the resource, so ask for the
-  // default set — the delegated permissions configured against this resource.
-  get apiScope() {
-    const audience = this.apiAudience
-    return audience.endsWith('/.default') ? audience : `${audience}/.default`
-  }
-
-  get redirectUri() {
-    return import.meta.env.VITE_AZURE_REDIRECT_URI || 'http://localhost:5173'
-  }
-
-  async getMsal() {
-    if (!this.msalReady) {
-      this.msalReady = (async () => {
-        const { PublicClientApplication } = await import('@azure/msal-browser')
-        const instance = new PublicClientApplication({
-          auth: {
-            clientId: this.clientId,
-            authority: `https://login.microsoftonline.com/${this.tenantId}/v2.0`,
-            redirectUri: this.redirectUri,
-          },
-          cache: {
-            cacheLocation: 'sessionStorage',
-          },
-        })
-        await instance.initialize()
-
-        // A redirect lands back on this page with the auth response in its URL.
-        // Only the main window handles it: in the popup the response belongs to
-        // the opener, which polls for it and redeems it.
-        if (!isPopupWindow()) {
-          const response = await instance.handleRedirectPromise().catch((error) => {
-            console.error('[Auth] Could not handle the redirect response:', error)
-            return null
-          })
-          this.handledRedirect = !!response
-        }
-
-        this.msalInstance = instance
-        return instance
-      })()
+  /**
+   * Gives the client its configuration and its sign-in implementation.
+   *
+   * Both are injected rather than read from the environment, so the client
+   * carries no assumption about the platform it runs on. The desktop app
+   * supplies MSAL; the mobile app supplies something else.
+   */
+  configure({ config = {}, auth = null } = {}) {
+    if (config.apiBaseUrl) {
+      this.apiBaseUrl = config.apiBaseUrl
     }
-    return this.msalReady
+    this.auth = auth
+  }
+
+  requireAuth() {
+    if (!this.auth) {
+      throw new Error('The API client has no sign-in implementation. Call configure() first.')
+    }
+    return this.auth
   }
 
   async initialize() {
-    if (!this.clientId || !this.tenantId) {
-      console.error('[ApiClient] ERROR: Missing required Azure configuration.')
-      console.error('[ApiClient] Ensure VITE_AZURE_CLIENT_ID and VITE_AZURE_TENANT_ID are set in .env')
-      throw new Error('Missing Azure configuration. See console for details.')
-    }
+    const auth = this.requireAuth()
+    const restored = await auth.initialize()
 
-    const msal = await this.getMsal()
-
-    if (this.handledRedirect || isPopupWindow()) {
+    if (!restored) {
       return
     }
 
-    const accounts = msal.getAllAccounts()
-
-    if (accounts.length > 0) {
-      msal.setActiveAccount(accounts[0])
-      this.account = accounts[0]
-      // Restore the session without prompting. A failure here just means the
-      // user has to sign in again.
-      await this.acquireToken()
-    }
+    this.account = auth.getAccount()
+    // Restore the session without prompting. A failure here just means the
+    // user has to sign in again.
+    await this.acquireToken()
   }
 
   async login() {
-    const msal = await this.getMsal()
+    const auth = this.requireAuth()
 
     try {
-      const result = await msal.loginPopup({
-        scopes: [this.apiScope],
-        prompt: 'select_account',
-      })
-      this.account = result.account
-      msal.setActiveAccount(result.account)
+      const signedIn = await auth.signIn()
 
-      if (result.accessToken) {
-        this.accessToken = result.accessToken
-        return true
+      if (!signedIn) {
+        return false
       }
 
-      return await this.acquireToken()
+      this.account = auth.getAccount()
+      await this.acquireToken()
+      return true
     } catch (error) {
       console.error('Login failed:', error)
       // Keep the reason: the generic "check your Azure configuration" message
@@ -156,63 +87,25 @@ class EurydiceApiClient {
    * and for recovering from a 401.
    */
   async acquireToken() {
-    const msal = await this.getMsal()
-    const account = this.account || msal.getAllAccounts()[0] || null
+    const auth = this.requireAuth()
+    const token = await auth.getToken()
 
-    if (account) {
-      msal.setActiveAccount(account)
-    }
+    this.accessToken = token || null
+    this.account = auth.getAccount() ?? this.account
 
-    try {
-      const result = await msal.acquireTokenSilent({
-        scopes: [this.apiScope],
-        account: account ?? undefined,
-      })
-      this.accessToken = result.accessToken
-      this.account = result.account ?? account
-      return true
-    } catch (error) {
-      const needsInteraction =
-        error?.name === 'InteractionRequiredAuthError' ||
-        error?.name === 'no_account_error' ||
-        error?.errorCode === 'no_tokens_found'
-
-      if (!needsInteraction) {
-        console.error('Token acquisition failed:', error)
-        return false
-      }
-
-      try {
-        const result = await msal.acquireTokenPopup({
-          scopes: [this.apiScope],
-          account: account ?? undefined,
-        })
-        this.accessToken = result.accessToken
-        this.account = result.account ?? account
-        return true
-      } catch (popupError) {
-        console.error('Interactive token acquisition failed:', popupError)
-        return false
-      }
-    }
+    return !!this.accessToken
   }
 
   async logout() {
-    const msal = this.msalInstance
     this.accessToken = null
     this.account = null
 
-    if (!msal) return
+    if (!this.auth) return
 
     try {
-      // The whole cache is cleared, not just one account's tokens. Clearing an
-      // account leaves the account entry behind, and the app then finds it on
-      // the next start and signs itself straight back in.
-      await msal.clearCache()
+      await this.auth.signOut()
     } catch (error) {
-      console.error('Failed to clear token cache:', error)
-    } finally {
-      msal.setActiveAccount(null)
+      console.error('Failed to sign out:', error)
     }
   }
 

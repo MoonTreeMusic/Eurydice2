@@ -10,9 +10,21 @@ function makeResponse(status, body) {
   }
 }
 
+function makeAuth(overrides = {}) {
+  return {
+    initialize: vi.fn(async () => false),
+    signIn: vi.fn(async () => true),
+    signOut: vi.fn(async () => undefined),
+    getToken: vi.fn(async () => 'test-token'),
+    getAccount: vi.fn(() => null),
+    ...overrides,
+  }
+}
+
 beforeEach(() => {
   global.fetch = vi.fn()
   apiClient.accessToken = 'test-token'
+  apiClient.auth = makeAuth()
 })
 
 describe('authenticated fetch', () => {
@@ -60,10 +72,8 @@ describe('authenticated fetch', () => {
 
 describe('logout', () => {
   it('clears the token and the account', async () => {
-    const clearCache = vi.fn()
     apiClient.accessToken = 'test-token'
     apiClient.account = { username: 'someone' }
-    apiClient.msalInstance = { clearCache, setActiveAccount: vi.fn() }
 
     await apiClient.logout()
 
@@ -71,22 +81,52 @@ describe('logout', () => {
     expect(apiClient.account).toBeNull()
   })
 
-  it('clears the whole cache, not just one account', async () => {
-    // Clearing a single account leaves the account entry in the cache, and the
-    // app then signs itself straight back in on the next start.
-    const clearCache = vi.fn()
-    const setActiveAccount = vi.fn()
-    apiClient.msalInstance = { clearCache, setActiveAccount }
+  it('signs out through the sign-in implementation', async () => {
+    const auth = makeAuth()
+    apiClient.auth = auth
 
     await apiClient.logout()
 
-    expect(clearCache).toHaveBeenCalledWith()
-    expect(setActiveAccount).toHaveBeenCalledWith(null)
+    expect(auth.signOut).toHaveBeenCalledWith()
   })
 
-  it('does not throw when there is no MSAL instance', async () => {
-    apiClient.msalInstance = null
+  it('does not throw when there is no sign-in implementation', async () => {
+    apiClient.auth = null
     await expect(apiClient.logout()).resolves.toBeUndefined()
+  })
+})
+
+describe('the sign-in implementation', () => {
+  it('is injected rather than assumed', async () => {
+    const auth = makeAuth({
+      initialize: vi.fn(async () => true),
+      getToken: vi.fn(async () => 'fresh-token'),
+      getAccount: vi.fn(() => ({ username: 'someone' })),
+    })
+    apiClient.auth = auth
+    apiClient.accessToken = null
+
+    await apiClient.initialize()
+
+    expect(auth.initialize).toHaveBeenCalledWith()
+    expect(apiClient.accessToken).toBe('fresh-token')
+    expect(apiClient.account).toEqual({ username: 'someone' })
+  })
+
+  it('does not ask for a token when there is no session to restore', async () => {
+    const auth = makeAuth({ initialize: vi.fn(async () => false) })
+    apiClient.auth = auth
+    apiClient.accessToken = null
+
+    await apiClient.initialize()
+
+    expect(auth.getToken).not.toHaveBeenCalled()
+    expect(apiClient.accessToken).toBeNull()
+  })
+
+  it('refuses to work without one', async () => {
+    apiClient.auth = null
+    await expect(apiClient.initialize()).rejects.toThrow(/configure/)
   })
 })
 
