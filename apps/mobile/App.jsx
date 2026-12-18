@@ -8,6 +8,10 @@ import { pickAudioFiles } from './src/files/picker'
 
 const AUDIENCE = process.env.EXPO_PUBLIC_AZURE_API_AUDIENCE || `api://${process.env.EXPO_PUBLIC_AZURE_CLIENT_ID}`
 
+// On the Android emulator the host machine is 10.0.2.2. `localhost` is the
+// emulator itself, and the API is not there.
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://10.0.2.2:3000'
+
 const auth = createBrokerAuthProvider({
   clientId: process.env.EXPO_PUBLIC_AZURE_CLIENT_ID || '',
   tenantId: process.env.EXPO_PUBLIC_AZURE_TENANT_ID || '',
@@ -16,7 +20,7 @@ const auth = createBrokerAuthProvider({
 })
 
 apiClient.configure({
-  config: { apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:3000' },
+  config: { apiBaseUrl: API_BASE_URL },
   auth,
 })
 
