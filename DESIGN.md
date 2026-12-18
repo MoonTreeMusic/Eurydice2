@@ -47,7 +47,11 @@ Verified 2026-12-12 against the code on `main` and the live App Service settings
 
 ### 2.3 CI/CD
 
-`api-deploy.yml` → lint + test only. `main_eurydiceapitest.yml` → assembles the deployment artifact (`package.json`, `package-lock.json`, `dist/`, production `node_modules` and a static `ffprobe`) and deploys it to `EurydiceApiTest`, slot `Production`. No approval gate, no staging.
+`api-deploy.yml` → lint + build + the API tests + the desktop tests. `main_eurydiceapitest.yml` → assembles the deployment artifact (`package.json`, `package-lock.json`, `dist/`, production `node_modules` and a static `ffprobe`) and deploys it to `EurydiceApiTest`, slot `Production`. No approval gate, no staging.
+
+Code scanning is GitHub's own CodeQL default setup rather than a workflow file, so it runs on pull requests and on pushes to `main` with nothing in the repository to maintain. `main` is protected: `lint-and-test`, `Analyze (actions)` and `Analyze (javascript-typescript)` are required, and administrators are included.
+
+The tests are two suites. The API suite runs under Node and covers `api/src`; the desktop suite covers `src/renderer`, `src/shared` and `src/main` under jsdom. `npm test` at the repository root runs both, `npm run test:desktop` runs the second on its own, and CI runs each where it belongs.
 
 ## 3. Target architecture
 
