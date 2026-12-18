@@ -261,19 +261,27 @@ export const styles = {
   viewTab: {
     backgroundColor: 'transparent',
     borderWidth: 0,
-    color: colors.textMuted,
     paddingVertical: 5,
     paddingHorizontal: 12,
     borderRadius: radii.md,
-    fontSize: 13,
   },
   viewTabHovered: {
-    color: colors.text,
     backgroundColor: colors.surface2,
   },
   viewTabActive: {
-    color: colors.onAccent,
     backgroundColor: colors.accent,
+  },
+  // React Native has no inheritance: a Text does not take its colour from
+  // the View around it, so every coloured label needs its own rule.
+  viewTabLabel: {
+    color: colors.textMuted,
+    fontSize: 13,
+  },
+  viewTabLabelHovered: {
+    color: colors.text,
+  },
+  viewTabLabelActive: {
+    color: colors.onAccent,
   },
   searchInput: {
     backgroundColor: colors.bg,
