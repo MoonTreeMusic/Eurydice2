@@ -1,16 +1,19 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { ViewTabs, VIEWS } from './components/ViewTabs'
-import { LibraryView } from './components/LibraryView'
-import { AlbumsView } from './components/AlbumsView'
-import { ArtistsView } from './components/ArtistsView'
-import { PlaylistsView } from './components/PlaylistsView'
-import { PlayerBar } from './components/PlayerBar'
-import { PromptDialog } from './components/PromptDialog'
-import { AccessRequestDialog } from './components/AccessRequestDialog'
-import { AdminView } from './components/AdminView'
+import {
+  ViewTabs,
+  VIEWS,
+  LibraryView,
+  AlbumsView,
+  ArtistsView,
+  PlaylistsView,
+  PlayerBar,
+  PromptDialog,
+  AccessRequestDialog,
+  AdminView,
+  useAccessRequest,
+} from '@eurydice/ui'
 import { useAudioPlayer } from './hooks/useAudioPlayer'
 import { useAuth, apiClient } from './hooks/useAuth'
-import { useAccessRequest } from './hooks/useAccessRequest'
 
 function formatBytes(bytes) {
   if (bytes < 1024 * 1024) {
