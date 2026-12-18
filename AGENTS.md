@@ -19,10 +19,11 @@ The tenant, the subscriptions and the storage accounts are **the user's**, not y
 
 ## Project Structure
 - **Electron + React** desktop music player
-- **Frontend**: `src/renderer/` (Vite + React)
-- **Electron main**: `src/main/main.js` (window only — the renderer talks to the API over HTTP)
+- **npm workspace**: `packages/*` and `apps/*` are the workspaces, `api/` keeps its own package
+- **Frontend**: `apps/desktop/src/` (Vite + React)
+- **Electron main**: `apps/desktop/main/main.js` (window only — the renderer talks to the API over HTTP)
 - **API server**: `api/` (Express + TypeScript)
-- **Shared types**: `shared/types.ts`
+- **Shared code**: `packages/core` (API client, types, domain logic), `packages/ui` (components), `packages/theme` (design tokens)
 - **Architecture**: see `DESIGN.md` (canonical)
 
 ## Running the App

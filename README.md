@@ -1,6 +1,6 @@
 # Eurydice
 
-A desktop music player. Help humans listen to their music on their terms.
+A desktop and mobile music player that helps humans listen to their music on their terms, wherever they are
 
 ## Setup
 

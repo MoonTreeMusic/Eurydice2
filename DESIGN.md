@@ -51,7 +51,7 @@ Verified 2026-12-12 against the code on `main` and the live App Service settings
 
 Code scanning is GitHub's own CodeQL default setup rather than a workflow file, so it runs on pull requests and on pushes to `main` with nothing in the repository to maintain. `main` is protected: `lint-and-test`, `Analyze (actions)` and `Analyze (javascript-typescript)` are required, and administrators are included.
 
-The tests are two suites. The API suite runs under Node and covers `api/src`; the desktop suite covers `src/renderer`, `src/shared` and `src/main` under jsdom. `npm test` at the repository root runs both, `npm run test:desktop` runs the second on its own, and CI runs each where it belongs.
+The tests are two suites. The API suite runs under Node and covers `api/src`; the desktop suite covers `apps/desktop` and `packages/core` under jsdom. `npm test` at the repository root runs both, `npm run test:desktop` runs the second on its own, and CI runs each where it belongs.
 
 ## 3. Target architecture
 
@@ -90,7 +90,7 @@ The tests are two suites. The API suite runs under Node and covers `api/src`; th
 
 **Required Entra setup** — **one app registration per environment serves as both the MSAL client and the API resource**: `VITE_AZURE_CLIENT_ID` and `AZURE_CLIENT_ID` are the same GUID, and the audience is `api://{thatGuid}` (§13). Redirect URIs for `http://localhost:5173` (dev), `eurydice://auth` (packaged desktop), and `msauth://<bundle-id>://auth` (mobile), plus the registered iOS bundle id / Android package.
 
-The client requests the resource's **default scope set**: `src/renderer/api/client.js` builds `scopes: [<audience>/.default]`. A bare resource URI is not a valid scope — Entra splits it at the second slash, reads the resource as `api:/` and the remainder as a scope name, and answers `AADSTS500011` because no resource principal called `api:/` exists. The scope therefore has to name a permission on the resource, and `.default` resolves to the delegated permissions the client has configured against that resource: `access-as-user` (§14.10).
+The client requests the resource's **default scope set**: `packages/core/src/api/config.js` derives `scopes: [<audience>/.default]`. A bare resource URI is not a valid scope — Entra splits it at the second slash, reads the resource as `api:/` and the remainder as a scope name, and answers `AADSTS500011` because no resource principal called `api:/` exists. The scope therefore has to name a permission on the resource, and `.default` resolves to the delegated permissions the client has configured against that resource: `access-as-user` (§14.10).
 
 The API itself never inspects `scp` (`api/src/middleware/auth.ts`) — it validates the signature, `aud`, `iss` and the algorithm and rejects app tokens — so it accepts a token with the right audience whatever scope it carries. The scope matters to Entra, not to the API.
 
@@ -151,7 +151,7 @@ Expo (iOS + Android) plus React Native Web for desktop, so one component codebas
 | Sign-in | MSAL popup in the system browser | Native broker / `expo-auth-session` system browser |
 | Files | directory picker → upload each file | `expo-document-picker`, one at a time |
 | Playback | RN Web `<audio>` | native audio; background playback needs a native module |
-| Redirect | `http://localhost:5173` | `msauth://<bundle-id>://auth` deep link |
+| Redirect | `http://localhost:5173` | `msauth.com.moorethanmusic.eurydice://auth` deep link |
 
 Shared: `packages/ui` (components), `packages/core` (API client, auth abstraction, types, domain logic). Platform-specific: file access, audio, auth interaction.
 
@@ -161,14 +161,17 @@ Shared: `packages/ui` (components), `packages/core` (API client, auth abstractio
 eurydice/
 ├── api/                    # Express + TS API (unchanged location)
 ├── packages/
-│   ├── core/               # API client (runtime-injected config), AuthProvider interface, types
-│   ├── ui/                 # shared components, RN primitives + StyleSheet
-│   └── theme/              # design tokens replacing styles.css
+│   ├── core/               # API client (runtime-injected config), AuthProvider contract, types
+│   ├── ui/                 # shared components (HTML today, RN primitives after the port)
+│   └── theme/              # design tokens
 ├── apps/
-│   ├── desktop/            # Electron main + React Native Web shell
+│   ├── desktop/            # Electron main + renderer
 │   └── mobile/             # Expo app
-└── shared/                 # folded into packages/core
 ```
+
+The repository is an npm workspace: `packages/*` and `apps/*` are the workspaces, `api/` keeps its own package and lockfile. The root holds the test tooling and the scripts that run the desktop app through the workspace.
+
+The desktop app's renderer still renders HTML and its stylesheet still carries the class names. The React Native port replaces both, and `packages/ui` is where it happens: the components are already in one place, so the port is a change to them rather than a move.
 
 ## 10. API contract changes
 
@@ -183,7 +186,6 @@ eurydice/
 | Phase | Scope | Done when |
 |---|---|---|
 | **P2** | API hardening: ETag writes, `LibraryRepository`, error taxonomy, zod validation across the routes, container caching | two clients can write concurrently without loss |
-| **P3** | Monorepo: `packages/core` → `packages/ui` → `apps/desktop` → `apps/mobile` | desktop builds from the workspace and still passes its tests |
 | **P4** | Mobile: Expo auth, document picker, native audio | a phone can sign in, scan, and play |
 | **P5** | CI/CD: staging slot, production approval gate, Electron build | a PR deploys to a staging slot behind an approval gate |
 | **P6** | Offline support (deferred) | — |
@@ -339,7 +341,7 @@ The per-IP limit is the weakest of these, because an attacker with many addresse
 
 ### 14.8 Client behaviour
 
-- The login screen (`src/renderer/App.jsx`) has a **"Request access"** link that opens a small form — address, optional note.
+- The login screen (`apps/desktop/src/App.jsx`) has a **"Request access"** link that opens a small form — address, optional note.
 - After submitting, the client polls `GET /api/access-requests/:id` every 15 s for up to 20 minutes and switches to "You've been approved — sign in now" when the status changes. The id is kept in `localStorage` so the request survives an app restart.
 - The API client carries the API's typed error code, so `403 AccountNotAllowed` renders the pending screen rather than a generic error toast.
 - `/api/me` reporting `provisioned: false` drives a welcome state that prompts for the first scan.
