@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     electron([
       {
-        entry: 'src/main/main.js',
+        entry: 'main/main.js',
         vite: {
           build: {
             outDir: 'dist-electron',
@@ -18,5 +18,13 @@ export default defineConfig({
     ]),
     renderer(),
   ],
-  envDir: '.',
+  // The environment file lives at the root of the repository, next to the
+  // other clients' configuration.
+  envDir: '../..',
+  server: {
+    fs: {
+      // The shared packages live outside this app's directory.
+      allow: ['../..'],
+    },
+  },
 })

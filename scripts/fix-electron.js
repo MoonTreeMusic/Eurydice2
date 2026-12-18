@@ -22,7 +22,12 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const electronDir = path.join(__dirname, '..', 'node_modules', 'electron');
+// Electron is a dependency of the desktop app, so npm may hoist it to the
+// root or leave it in the app's own node_modules.
+const electronDir = [
+  path.join(__dirname, '..', 'node_modules', 'electron'),
+  path.join(__dirname, '..', 'apps', 'desktop', 'node_modules', 'electron'),
+].find((candidate) => fs.existsSync(candidate));
 
 function log(msg) {
   console.log(`[fix-electron] ${msg}`);
@@ -72,7 +77,7 @@ function extractZip(zipPath, destDir) {
 }
 
 async function main() {
-  if (!fs.existsSync(electronDir)) {
+  if (!electronDir) {
     log('node_modules/electron not found — run `npm install` first. Skipping.');
     return;
   }
