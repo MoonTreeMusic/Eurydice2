@@ -16,7 +16,7 @@ describe('PromptDialog', () => {
     const onSubmit = vi.fn()
     render(<PromptDialog title="Name" defaultValue="Preset" onSubmit={onSubmit} onCancel={vi.fn()} />)
     expect(screen.getByRole('textbox').value).toBe('Preset')
-    fireEvent.submit(screen.getByRole('textbox').closest('form'))
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', keyCode: 13 })
     expect(onSubmit).toHaveBeenCalledWith('Preset')
   })
 
@@ -24,7 +24,7 @@ describe('PromptDialog', () => {
     const onCancel = vi.fn()
     render(<PromptDialog title="Name" onSubmit={vi.fn()} onCancel={onCancel} />)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape', keyCode: 27 })
     expect(onCancel).toHaveBeenCalledTimes(2)
   })
 })

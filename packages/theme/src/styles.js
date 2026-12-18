@@ -54,29 +54,33 @@ export const styles = {
   btnIcon: {
     backgroundColor: colors.surface2,
     ...border,
-    color: colors.text,
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: radii.sm,
-    fontSize: 12,
   },
   btnIconHovered: {
     backgroundColor: colors.accent,
     borderColor: colors.accent,
-    color: colors.onAccent,
   },
-  btnDangerHovered: {
-    backgroundColor: colors.danger,
-    borderColor: colors.danger,
+  // React Native has no inheritance, so the label carries its own colour.
+  btnIconLabel: {
+    color: colors.text,
+    fontSize: 12,
+  },
+  btnIconLabelHovered: {
+    color: colors.onAccent,
   },
   btnPrimary: {
     backgroundColor: colors.accent,
     borderColor: colors.accent,
-    color: colors.onAccent,
   },
   btnPrimaryHovered: {
     backgroundColor: colors.accentHover,
     borderColor: colors.accentHover,
+  },
+  btnPrimaryLabel: {
+    color: colors.onAccent,
+    fontSize: 12,
   },
   btnLink: {
     backgroundColor: 'transparent',
