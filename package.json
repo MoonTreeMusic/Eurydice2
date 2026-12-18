@@ -9,6 +9,7 @@
     "build": "vite build && tsc --noEmit false --outDir dist-electron src/main/main.js",
     "start": "vite",
     "test": "vitest run",
+    "test:desktop": "vitest run src/renderer src/shared src/main",
     "fix-electron": "node scripts/fix-electron.js",
     "postinstall": "node scripts/fix-electron.js"
   },
