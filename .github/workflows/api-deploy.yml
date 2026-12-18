@@ -1,4 +1,4 @@
-name: Lint and Test Eurydice API
+name: Lint and Test
 
 # No path filter: this is a required check, and a required check that does not
 # report on a pull request blocks that pull request for ever.
@@ -45,3 +45,16 @@ jobs:
 
       - name: Run tests
         run: npm run test
+
+      # The desktop tests live in the root suite, which the API suite does not
+      # reach. The install scripts are skipped because the only one that
+      # matters here is Electron's, and the tests do not need the binary it
+      # downloads. A dependency that needs its own install script will have to
+      # change this.
+      - name: Install the desktop dependencies
+        run: npm ci --ignore-scripts
+        working-directory: .
+
+      - name: Run the desktop tests
+        run: npm run test:desktop
+        working-directory: .
