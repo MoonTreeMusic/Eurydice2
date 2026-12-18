@@ -28,14 +28,37 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
-  createWindow()
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+/**
+ * One instance at a time.
+ *
+ * Two instances share one profile directory, and Chromium keeps its cache
+ * directories open while it runs. Windows refuses to rename a directory that
+ * has an open handle inside it, so the second instance cannot create its disk
+ * cache or its shader cache, and Chromium logs "Unable to move the cache" and
+ * "Gpu Cache Creation failed". Two windows over one library is the smaller
+ * problem.
+ *
+ * A second launch focuses the window that is already open.
+ */
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
   })
-})
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
-})
+  app.whenReady().then(() => {
+    createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+}
