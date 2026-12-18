@@ -51,7 +51,7 @@ Verified 2026-12-12 against the code on `main` and the live App Service settings
 
 Code scanning is GitHub's own CodeQL default setup rather than a workflow file, so it runs on pull requests and on pushes to `main` with nothing in the repository to maintain. `main` is protected: `lint-and-test`, `Analyze (actions)` and `Analyze (javascript-typescript)` are required, and administrators are included.
 
-The tests are two suites. The API suite runs under Node and covers `api/src`; the desktop suite covers `src/renderer`, `src/shared` and `src/main` under jsdom. `npm test` at the repository root runs both, `npm run test:desktop` runs the second on its own, and CI runs each where it belongs.
+The tests are two suites. The API suite runs under Node and covers `api/src`; the desktop suite covers `apps/desktop` and `packages/core` under jsdom. `npm test` at the repository root runs both, `npm run test:desktop` runs the second on its own, and CI runs each where it belongs.
 
 ## 3. Target architecture
 
@@ -151,7 +151,7 @@ Expo (iOS + Android) plus React Native Web for desktop, so one component codebas
 | Sign-in | MSAL popup in the system browser | Native broker / `expo-auth-session` system browser |
 | Files | directory picker → upload each file | `expo-document-picker`, one at a time |
 | Playback | RN Web `<audio>` | native audio; background playback needs a native module |
-| Redirect | `http://localhost:5173` | `msauth://<bundle-id>://auth` deep link |
+| Redirect | `http://localhost:5173` | `msauth.com.moorethanmusic.eurydice://auth` deep link |
 
 Shared: `packages/ui` (components), `packages/core` (API client, auth abstraction, types, domain logic). Platform-specific: file access, audio, auth interaction.
 
@@ -161,14 +161,17 @@ Shared: `packages/ui` (components), `packages/core` (API client, auth abstractio
 eurydice/
 ├── api/                    # Express + TS API (unchanged location)
 ├── packages/
-│   ├── core/               # API client (runtime-injected config), AuthProvider interface, types
-│   ├── ui/                 # shared components, RN primitives + StyleSheet
-│   └── theme/              # design tokens replacing styles.css
+│   ├── core/               # API client (runtime-injected config), AuthProvider contract, types
+│   ├── ui/                 # shared components (HTML today, RN primitives after the port)
+│   └── theme/              # design tokens
 ├── apps/
-│   ├── desktop/            # Electron main + React Native Web shell
+│   ├── desktop/            # Electron main + renderer
 │   └── mobile/             # Expo app
-└── shared/                 # folded into packages/core
 ```
+
+The repository is an npm workspace: `packages/*` and `apps/*` are the workspaces, `api/` keeps its own package and lockfile. The root holds the test tooling and the scripts that run the desktop app through the workspace.
+
+The desktop app's renderer still renders HTML and its stylesheet still carries the class names. The React Native port replaces both, and `packages/ui` is where it happens: the components are already in one place, so the port is a change to them rather than a move.
 
 ## 10. API contract changes
 
@@ -183,7 +186,6 @@ eurydice/
 | Phase | Scope | Done when |
 |---|---|---|
 | **P2** | API hardening: ETag writes, `LibraryRepository`, error taxonomy, zod validation across the routes, container caching | two clients can write concurrently without loss |
-| **P3** | Monorepo: `packages/core` → `packages/ui` → `apps/desktop` → `apps/mobile` | desktop builds from the workspace and still passes its tests |
 | **P4** | Mobile: Expo auth, document picker, native audio | a phone can sign in, scan, and play |
 | **P5** | CI/CD: staging slot, production approval gate, Electron build | a PR deploys to a staging slot behind an approval gate |
 | **P6** | Offline support (deferred) | — |
