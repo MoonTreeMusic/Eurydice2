@@ -3,9 +3,12 @@ import { createRoot } from 'react-dom/client'
 import './styles.css'
 import App from './App'
 import { AuthProvider } from './hooks/useAuth'
-import { apiClient } from '@eurydice/core'
-import { apiScopeFor } from '@eurydice/core'
+import { apiClient, apiScopeFor } from '@eurydice/core'
 import { createMsalAuthProvider } from './auth/msalBrowser'
+import { applyCssVariables } from '@eurydice/theme'
+
+// The colours live in the theme, not in the stylesheet.
+applyCssVariables()
 
 // The API validates `aud` against AZURE_API_AUDIENCE (api://<client-id>), so
 // the scope has to carry that same resource URI.

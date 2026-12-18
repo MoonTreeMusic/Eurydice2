@@ -4,16 +4,12 @@
   padding: 0;
 }
 
+/*
+ * The colours are the design tokens in `@eurydice/theme`, applied as custom
+ * properties before the app renders. They are not repeated here, so the
+ * stylesheet and the React Native styles cannot drift apart.
+ */
 :root {
-  --bg: #0f0f0f;
-  --surface: #1a1a1a;
-  --surface2: #252525;
-  --border: #333;
-  --text: #e0e0e0;
-  --text-muted: #777;
-  --accent: #1db954;
-  --accent-hover: #1ed760;
-  --danger: #e04b4b;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 14px;
   color: var(--text);
@@ -65,7 +61,7 @@ body {
 .btn-icon:hover {
   background: var(--accent);
   border-color: var(--accent);
-  color: #000;
+  color: var(--on-accent);
 }
 
 .btn-danger:hover {
@@ -118,7 +114,7 @@ body {
 .seek-thumb {
   width: 10px;
   height: 10px;
-  background: #fff;
+  background: var(--thumb);
   border-radius: 50%;
   position: absolute;
   top: 1px;
@@ -144,7 +140,7 @@ body {
   border-radius: 50%;
   background: var(--accent);
   border: none;
-  color: #000;
+  color: var(--on-accent);
   font-size: 16px;
   cursor: pointer;
   display: flex;
@@ -341,7 +337,7 @@ body {
 }
 
 .artist-item.active {
-  background: #1a2e1f;
+  background: var(--active);
   border-left-color: var(--accent);
   color: var(--accent);
 }
@@ -389,7 +385,7 @@ body {
 }
 
 .track-row.active {
-  background: #1a2e1f;
+  background: var(--active);
 }
 
 .track-row.active .track-title-cell {
@@ -558,7 +554,7 @@ body {
 }
 
 .view-tab.active {
-  color: #000;
+  color: var(--on-accent);
   background: var(--accent);
 }
 
@@ -770,7 +766,7 @@ body {
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #000;
+  color: var(--on-accent);
 }
 
 .btn-primary:hover {
