@@ -25,16 +25,16 @@ export const colors = {
 }
 
 export const spacing = {
-  xs: '4px',
-  sm: '8px',
-  md: '12px',
-  lg: '20px',
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 20,
 }
 
 export const radii = {
-  sm: '4px',
-  md: '6px',
-  pill: '999px',
+  sm: 4,
+  md: 6,
+  pill: 999,
 }
 
 function kebab(name) {

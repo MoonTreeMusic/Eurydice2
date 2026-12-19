@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, SafeAreaView, ScrollView, Text } from 'react-native'
+import { ViewTabs, PromptDialog } from '@eurydice/ui'
 import { apiClient, apiScopeFor } from '@eurydice/core'
-import { colors } from '@eurydice/theme'
 import { createBrokerAuthProvider } from './src/auth/msalBroker'
 import { useAudioPlayer } from './src/audio/player'
 import { pickAudioFiles } from './src/files/picker'
+import { AlbumsView } from './src/views/AlbumsView.jsx'
+import { ArtistsView } from './src/views/ArtistsView.jsx'
+import { LibraryView } from './src/views/LibraryView.jsx'
+import { PlaylistsView } from './src/views/PlaylistsView.jsx'
+import { PlayerBar } from './src/views/PlayerBar.jsx'
+import { styles } from './src/styles.js'
 
 const AUDIENCE = process.env.EXPO_PUBLIC_AZURE_API_AUDIENCE || `api://${process.env.EXPO_PUBLIC_AZURE_CLIENT_ID}`
 
@@ -28,6 +34,10 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [tracks, setTracks] = useState([])
+  const [playlists, setPlaylists] = useState([])
+  const [activePlaylist, setActivePlaylist] = useState(null)
+  const [view, setView] = useState('library')
+  const [askingName, setAskingName] = useState(false)
   const [error, setError] = useState(null)
   const player = useAudioPlayer()
 
@@ -45,15 +55,29 @@ export default function App() {
     init()
   }, [])
 
+  // The library belongs to the session, so it is fetched whenever there is
+  // one, not only when the user signs in.
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return
+    }
+
+    const load = async () => {
+      try {
+        setTracks(await apiClient.getTracks())
+        setPlaylists(await apiClient.getPlaylists())
+      } catch (loadError) {
+        setError(loadError.message || 'Could not load your library.')
+      }
+    }
+
+    load()
+  }, [isAuthenticated])
+
   const signIn = useCallback(async () => {
     setError(null)
     const ok = await apiClient.login()
     setIsAuthenticated(ok)
-
-    if (ok) {
-      const library = await apiClient.getTracks()
-      setTracks(library)
-    }
   }, [])
 
   const addFiles = useCallback(async () => {
@@ -66,10 +90,47 @@ export default function App() {
     setTracks(await apiClient.getTracks())
   }, [])
 
+  const openPlaylist = useCallback(async (id) => {
+    if (!id) {
+      setActivePlaylist(null)
+      return
+    }
+
+    setActivePlaylist(await apiClient.getPlaylistWithTracks(id))
+  }, [])
+
+  const createPlaylist = useCallback(async (name) => {
+    await apiClient.createPlaylist(name)
+    setPlaylists(await apiClient.getPlaylists())
+  }, [])
+
+  const deletePlaylist = useCallback((playlist) => {
+    Alert.alert(
+      `Delete playlist "${playlist.name}"?`,
+      'This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            await apiClient.deletePlaylist(playlist.id)
+            setPlaylists(await apiClient.getPlaylists())
+          },
+        },
+      ]
+    )
+  }, [])
+
+  const playTrack = useCallback(
+    (track, list) => player.playTrack(list || tracks, list ? list.indexOf(track) : 0),
+    [player, tracks]
+  )
+
   if (isLoading) {
     return (
       <SafeAreaView style={styles.screen}>
-        <Text style={styles.muted}>Loading…</Text>
+        <Text style={styles.empty}>Loading…</Text>
       </SafeAreaView>
     )
   }
@@ -78,7 +139,7 @@ export default function App() {
     return (
       <SafeAreaView style={styles.screen}>
         <Text style={styles.title}>Eurydice</Text>
-        <Text style={styles.muted}>Sign in to access your music library</Text>
+        <Text style={styles.empty}>Sign in to access your music library</Text>
         <Pressable style={styles.button} onPress={signIn}>
           <Text style={styles.buttonLabel}>Sign in with Microsoft</Text>
         </Pressable>
@@ -89,62 +150,70 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.screen}>
-      <ScrollView>
-        <Text style={styles.title}>Eurydice</Text>
-        {tracks.map((track) => (
-          <Pressable
-            key={track.id}
-            style={styles.row}
-            onPress={() => player.selectTrack(tracks.indexOf(track))}
-          >
-            <Text style={styles.trackTitle}>{track.title}</Text>
-            <Text style={styles.muted}>{track.artist}</Text>
-          </Pressable>
-        ))}
-        {tracks.length === 0 && <Text style={styles.muted}>No tracks yet.</Text>}
+      <Text style={styles.title}>Eurydice</Text>
+
+      <ViewTabs view={view} onChange={setView} />
+
+      {error && <Text style={styles.error}>{error}</Text>}
+
+      <ScrollView style={styles.content}>
+        {view === 'library' && (
+          <LibraryView
+            tracks={tracks}
+            currentTrack={player.currentTrack}
+            onPlay={(track) => playTrack(track, tracks)}
+          />
+        )}
+
+        {view === 'albums' && (
+          <AlbumsView
+            tracks={tracks}
+            currentTrack={player.currentTrack}
+            onPlay={(track) => playTrack(track, tracks)}
+          />
+        )}
+
+        {view === 'artists' && (
+          <ArtistsView
+            tracks={tracks}
+            currentTrack={player.currentTrack}
+            onPlay={(track) => playTrack(track, tracks)}
+          />
+        )}
+
+        {view === 'playlists' && (
+          <PlaylistsView
+            playlists={playlists}
+            activePlaylist={activePlaylist}
+            currentTrack={player.currentTrack}
+            onOpen={openPlaylist}
+            onCreate={() => setAskingName(true)}
+            onDelete={deletePlaylist}
+            onPlay={(track) => playTrack(track, activePlaylist?.tracks || [])}
+          />
+        )}
       </ScrollView>
+
+      <PlayerBar player={player} />
+
       <Pressable style={styles.button} onPress={addFiles}>
         <Text style={styles.buttonLabel}>Add music</Text>
       </Pressable>
+
+      {askingName && (
+        <PromptDialog
+          title="New playlist name"
+          defaultValue="New Playlist"
+          confirmLabel="Create"
+          onSubmit={(name) => {
+            setAskingName(false)
+            if (name) {
+              createPlaylist(name)
+            }
+          }}
+          onCancel={() => setAskingName(false)}
+        />
+      )}
     </SafeAreaView>
   )
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    padding: 20,
-    gap: 12,
-  },
-  title: {
-    fontSize: 28,
-    color: colors.accent,
-    letterSpacing: 0.1,
-  },
-  muted: {
-    color: colors.textMuted,
-    fontSize: 13,
-  },
-  trackTitle: {
-    color: colors.text,
-    fontSize: 15,
-  },
-  row: {
-    paddingVertical: 8,
-  },
-  button: {
-    backgroundColor: colors.accent,
-    borderRadius: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    alignItems: 'center',
-  },
-  buttonLabel: {
-    color: colors.onAccent,
-    fontSize: 15,
-  },
-  error: {
-    color: colors.danger,
-  },
-})
