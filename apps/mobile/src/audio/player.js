@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import { useAudioPlayer as useExpoAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import { apiClient } from '@eurydice/core'
 
 /**
  * The phone's audio player.
@@ -9,7 +10,7 @@ import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
  * the same methods, so the two clients can be read side by side.
  */
 export function useAudioPlayer() {
-  const player = useAudioPlayer()
+  const player = useExpoAudioPlayer()
   const status = useAudioPlayerStatus(player)
 
   const [tracks, setTracks] = useState([])
@@ -53,7 +54,7 @@ export function useAudioPlayer() {
 
   const setVolume = useCallback(
     (value) => {
-      player.setVolume(value)
+      player.volume = value
       setVolumeState(value)
     },
     [player]
@@ -67,7 +68,13 @@ export function useAudioPlayer() {
         setCurrentIndex(index)
         const track = nextTracks[index]
         setCurrentTrack(track)
-        player.replace({ uri: track.audioUrl })
+        // A track in the library carries no address. The API signs one on
+        // request, and it expires, so it is fetched each time a track starts.
+        const { url } = await apiClient.getAudioUrl(track.id)
+        player.replace({ uri: url })
+        // Replacing the source does not start it: the player only carries on
+        // if it was already playing.
+        player.play()
       } catch (loadError) {
         setError(loadError.message || 'Could not play that track.')
       }
@@ -78,6 +85,17 @@ export function useAudioPlayer() {
   const selectTrack = useCallback(
     (index) => loadAndPlayAt(tracks, index),
     [loadAndPlayAt, tracks]
+  )
+
+  /**
+   * Plays a track from a list.
+   *
+   * The list is passed in, because the player only knows the list it was
+   * last given, and the first track tapped is not in it yet.
+   */
+  const playTrack = useCallback(
+    (nextTracks, index) => loadAndPlayAt(nextTracks, index),
+    [loadAndPlayAt]
   )
 
   const skipNext = useCallback(() => {
@@ -113,6 +131,7 @@ export function useAudioPlayer() {
     togglePlay,
     seek,
     setVolume,
+    playTrack,
     selectTrack,
     skipNext,
     skipPrev,

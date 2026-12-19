@@ -1,3 +1,4 @@
+import { File } from 'expo-file-system'
 import * as DocumentPicker from 'expo-document-picker'
 
 /**
@@ -7,7 +8,11 @@ import * as DocumentPicker from 'expo-document-picker'
  * picker and hands back one file at a time, which is what the API's upload
  * endpoint expects anyway: one request per file.
  *
- * @returns {Promise<{ name: string, uri: string }[]>}
+ * The bytes are read here, because the phone's fetch will only send a
+ * string, a `Blob` or the bytes themselves, and the picker hands back
+ * nothing but a place the file lives.
+ *
+ * @returns {Promise<{ name: string, body: Uint8Array }[]>}
  */
 export async function pickAudioFiles() {
   const result = await DocumentPicker.getDocumentAsync({
@@ -20,5 +25,15 @@ export async function pickAudioFiles() {
     return []
   }
 
-  return result.assets.map((asset) => ({ name: asset.name, uri: asset.uri }))
+  const files = []
+
+  for (const asset of result.assets) {
+    const file = new File(asset.uri)
+    files.push({
+      name: asset.name ?? file.name,
+      body: new Uint8Array(await file.arrayBuffer()),
+    })
+  }
+
+  return files
 }

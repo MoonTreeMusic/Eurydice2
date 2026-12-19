@@ -7,7 +7,8 @@
  * `@eurydice/core`.
  */
 
-import { PublicClientApplication, InteractionType } from 'react-native-msal'
+import { Platform } from 'react-native'
+import PublicClientApplication, { MSALPromptType } from 'react-native-msal'
 import { apiScopeFor } from '@eurydice/core'
 
 /**
@@ -17,7 +18,7 @@ import { apiScopeFor } from '@eurydice/core'
  * @param {string} options.clientId
  * @param {string} options.tenantId
  * @param {string} options.audience - the API's resource, `api://<client-id>`
- * @param {string} options.redirectUri
+ * @param {string} options.redirectUri - the iOS redirect URI
  */
 export function createBrokerAuthProvider({ clientId, tenantId, audience, redirectUri }) {
   const scope = apiScopeFor(audience)
@@ -26,10 +27,15 @@ export function createBrokerAuthProvider({ clientId, tenantId, audience, redirec
     auth: {
       clientId,
       authority: `https://login.microsoftonline.com/${tenantId}/v2.0`,
-      redirectUri,
+      // On Android the library derives the redirect URI from the app's own
+      // signing certificate, which is the form the app registration holds.
+      // iOS uses the bundle identifier instead.
+      ...(Platform.OS === 'android' ? {} : { redirectUri }),
     },
-    cache: {
-      cacheLocation: 'local',
+    androidConfigOptions: {
+      // The Android redirect URI is registered in the app registration, so
+      // the broker is allowed to handle the sign-in.
+      broker_redirect_uri_registered: true,
     },
   })
 
@@ -42,7 +48,9 @@ export function createBrokerAuthProvider({ clientId, tenantId, audience, redirec
         throw new Error('Missing Azure configuration. See console for details.')
       }
 
-      const accounts = await msal.getAllAccounts()
+      await msal.init()
+
+      const accounts = await msal.getAccounts()
 
       if (accounts.length > 0) {
         account = accounts[0]
@@ -55,28 +63,35 @@ export function createBrokerAuthProvider({ clientId, tenantId, audience, redirec
     async signIn() {
       const result = await msal.acquireToken({
         scopes: [scope],
-        prompt: 'select_account',
-        interactionType: InteractionType.Broker,
+        promptType: MSALPromptType.SELECT_ACCOUNT,
       })
+
+      if (!result) {
+        return false
+      }
 
       account = result.account
       return true
     },
 
     async getToken() {
-      const current = account || (await msal.getAllAccounts())[0] || null
+      const current = account || (await msal.getAccounts())[0] || null
 
-      if (current) {
-        account = current
+      if (!current) {
+        return null
       }
+
+      account = current
 
       try {
         const result = await msal.acquireTokenSilent({
           scopes: [scope],
-          account: current ?? undefined,
+          account: current,
         })
-        account = result.account ?? current
-        return result.accessToken
+
+        account = result?.account ?? current
+
+        return result?.accessToken ?? null
       } catch (error) {
         console.error('Token acquisition failed:', error)
         return null
@@ -84,10 +99,16 @@ export function createBrokerAuthProvider({ clientId, tenantId, audience, redirec
     },
 
     async signOut() {
+      const current = account
+
       account = null
 
+      if (!current) {
+        return
+      }
+
       try {
-        await msal.signOut()
+        await msal.signOut({ account: current })
       } catch (error) {
         console.error('Failed to sign out:', error)
       }
