@@ -16,7 +16,8 @@
     "@eurydice/theme": "*",
     "@eurydice/ui": "*",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "react-native-web": "^0.21.1"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",

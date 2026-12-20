@@ -5,6 +5,11 @@ import path from 'path'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged
 
+// The window's icon. Electron's own is an atom, so an app without one wears
+// Electron's logo. The same file is what electron-builder picks up for the
+// packaged application.
+const iconPath = path.join(__dirname, '../build/icon.png')
+
 let mainWindow
 
 function createWindow() {
@@ -15,6 +20,7 @@ function createWindow() {
     minHeight: 400,
     backgroundColor: '#0f0f0f',
     titleBarStyle: 'hiddenInset',
+    icon: iconPath,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,

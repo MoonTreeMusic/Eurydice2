@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Eurydice",
+    "slug": "eurydice-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "msauth.com.moorethanmusic.eurydice",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "ios": {
+      "bundleIdentifier": "com.moorethanmusic.eurydice",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.moorethanmusic.eurydice"
+    },
+    "plugins": [
+      "expo-document-picker",
+      "expo-audio",
+      "./plugins/withMsalGradle",
+      "./plugins/withDebugKeystore",
+      "./plugins/withMsalRedirect"
+    ]
+  }
+}

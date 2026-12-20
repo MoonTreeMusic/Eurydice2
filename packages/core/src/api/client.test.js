@@ -194,4 +194,15 @@ describe('uploadTrack', () => {
     const [url] = global.fetch.mock.calls[0]
     expect(url).toContain('filename=a+b%26c.mp3')
   })
+
+  it('takes the bytes from a file that carries them, as a phone sends them', async () => {
+    global.fetch.mockResolvedValue(makeResponse(201, { track: {}, metadataFound: true }))
+    const bytes = new Uint8Array([1, 2, 3])
+
+    await apiClient.uploadTrack({ name: 'song.mp3', body: bytes })
+
+    const [url, options] = global.fetch.mock.calls[0]
+    expect(url).toContain('filename=song.mp3')
+    expect(options.body).toBe(bytes)
+  })
 })

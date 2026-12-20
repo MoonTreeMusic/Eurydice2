@@ -228,13 +228,18 @@ export class EurydiceApiClient {
    * inflated on the way up and a folder of any size works: each file is its
    * own request. The filename travels in the query string because a body sent
    * as raw bytes carries no name of its own.
+   *
+   * A browser's `File` is a body in its own right, so the desktop hands one
+   * over. A phone has no `File`, and its fetch will only take a string, a
+   * `Blob` or the bytes themselves, so it hands over `{ name, body }` with
+   * the bytes read from the file.
    */
   async uploadTrack(file) {
     const params = new URLSearchParams({ filename: file.name })
     const data = await this.fetch(`/api/library/tracks?${params.toString()}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/octet-stream' },
-      body: file,
+      body: file.body ?? file,
     })
     return data
   }

@@ -1,3 +1,7 @@
+import { Pressable, Text, View } from 'react-native'
+import { styles } from '@eurydice/theme'
+import { selectedProps } from '../platform/selectedProps.js'
+
 export const VIEWS = [
   { id: 'library', label: 'Library' },
   { id: 'albums', label: 'Albums' },
@@ -7,19 +11,36 @@ export const VIEWS = [
 
 export function ViewTabs({ view, onChange, views = VIEWS }) {
   return (
-    <div className="view-tabs" role="tablist">
-      {views.map((v) => (
-        <button
-          key={v.id}
-          type="button"
-          role="tab"
-          aria-selected={view === v.id}
-          className={`view-tab${view === v.id ? ' active' : ''}`}
-          onClick={() => onChange(v.id)}
-        >
-          {v.label}
-        </button>
-      ))}
-    </div>
+    <View style={styles.viewTabs} accessibilityRole="tablist">
+      {views.map((v) => {
+        const active = view === v.id
+
+        return (
+          <Pressable
+            key={v.id}
+            onPress={() => onChange(v.id)}
+            accessibilityRole="tab"
+            {...selectedProps(active)}
+            style={({ hovered }) => [
+              styles.viewTab,
+              hovered && styles.viewTabHovered,
+              active && styles.viewTabActive,
+            ]}
+          >
+            {({ hovered }) => (
+              <Text
+                style={[
+                  styles.viewTabLabel,
+                  hovered && styles.viewTabLabelHovered,
+                  active && styles.viewTabLabelActive,
+                ]}
+              >
+                {v.label}
+              </Text>
+            )}
+          </Pressable>
+        )
+      })}
+    </View>
   )
 }
