@@ -68,7 +68,7 @@ export function PlayerBar({ player }) {
             aria-pressed={shuffle}
             title={shuffle ? 'Shuffle: on' : 'Shuffle: off'}
           >
-            🔀
+            ⇄
           </button>
           <button
             className="btn-skip"
@@ -108,7 +108,7 @@ export function PlayerBar({ player }) {
                   : 'Repeat: off'
             }
           >
-            {repeat === 'one' ? '🔂' : '🔁'}
+            {repeat === 'one' ? '↻' : '↻'}
           </button>
         </div>
         <SeekBar currentTime={currentTime} duration={duration} onSeek={seek} />

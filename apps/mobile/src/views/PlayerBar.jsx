@@ -68,7 +68,7 @@ export function PlayerBar({ player }) {
           accessibilityLabel="Shuffle"
           accessibilityState={{ selected: shuffle }}
         >
-          <Text style={[styles.btnToggleLabel, shuffle && styles.btnToggleActive]}>🔀</Text>
+          <Text style={[styles.btnToggleLabel, shuffle && styles.btnToggleActive]}>⇄</Text>
           {shuffle && <View style={styles.btnToggleDot} />}
         </Pressable>
 
@@ -107,7 +107,7 @@ export function PlayerBar({ player }) {
           accessibilityState={{ selected: repeat !== 'off' }}
         >
           <Text style={[styles.btnToggleLabel, repeat !== 'off' && styles.btnToggleActive]}>
-            {repeat === 'one' ? '🔂' : '🔁'}
+            {repeat === 'one' ? '↻' : '↻'}
           </Text>
           {/* A dot for one song, a circle for the whole view. */}
           {repeat === 'one' && <View style={styles.btnToggleDot} />}
