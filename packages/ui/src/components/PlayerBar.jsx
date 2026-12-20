@@ -97,7 +97,7 @@ export function PlayerBar({ player }) {
             ⏭
           </button>
           <button
-            className={`btn-toggle${repeat !== 'off' ? ' active' : ''}`}
+              className={`btn-toggle${repeat !== 'off' ? ' active' : ''}${repeat === 'all' ? ' repeat-all' : ''}`}
             onClick={toggleRepeat}
             aria-label={`Repeat: ${repeat}`}
             title={

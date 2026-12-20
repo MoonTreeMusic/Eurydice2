@@ -204,6 +204,16 @@ export const styles = {
     borderRadius: 2,
     backgroundColor: colors.accent,
   },
+  btnToggleRing: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: colors.accent,
+  },
 
   /* Seek bar */
   seekBar: {

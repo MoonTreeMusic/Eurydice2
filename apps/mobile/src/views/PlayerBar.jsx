@@ -109,7 +109,9 @@ export function PlayerBar({ player }) {
           <Text style={[styles.btnToggleLabel, repeat !== 'off' && styles.btnToggleActive]}>
             {repeat === 'one' ? '🔂' : '🔁'}
           </Text>
-          {repeat !== 'off' && <View style={styles.btnToggleDot} />}
+          {/* A dot for one song, a circle for the whole view. */}
+          {repeat === 'one' && <View style={styles.btnToggleDot} />}
+          {repeat === 'all' && <View style={styles.btnToggleRing} />}
         </Pressable>
       </View>
 

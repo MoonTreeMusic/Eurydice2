@@ -220,7 +220,7 @@ body {
 }
 
 /* Small dot under an active toggle, like common music players. */
-.btn-toggle.active::after {
+  .btn-toggle.active::after {
   content: '';
   position: absolute;
   bottom: 2px;
@@ -228,7 +228,24 @@ body {
   height: 3px;
   border-radius: 50%;
   background: var(--accent);
-}
+  }
+
+  /* The whole view repeats, which is a circle over the button rather than
+     the dot that means one song. */
+  .btn-toggle.repeat-all::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: auto;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  background: transparent;
+  }
+
 
 /* Volume */
 .volume-control {
