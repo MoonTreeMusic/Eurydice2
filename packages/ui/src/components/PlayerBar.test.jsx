@@ -74,20 +74,20 @@ describe('PlayerBar transport buttons', () => {
     expect(screen.getByLabelText('Shuffle').className).not.toContain('active')
   })
 
-  it('repeat button toggles repeat and shows the repeat-one icon', () => {
+  it('repeat button toggles repeat and shows the loop mark', () => {
     const player = makePlayer({ repeat: 'one' })
     render(<PlayerBar player={player} />)
     const btn = screen.getByLabelText('Repeat: one')
     expect(btn.className).toContain('active')
-    expect(btn.textContent).toBe('🔂')
+    expect(btn.textContent).toBe('↻')
     fireEvent.click(btn)
     expect(player.toggleRepeat).toHaveBeenCalledTimes(1)
   })
 
-  it('repeat button is inactive and shows the loop icon when off', () => {
+  it('repeat button is inactive and shows the loop mark when off', () => {
     render(<PlayerBar player={makePlayer({ repeat: 'off' })} />)
     const btn = screen.getByLabelText('Repeat: off')
     expect(btn.className).not.toContain('active')
-    expect(btn.textContent).toBe('🔁')
+    expect(btn.textContent).toBe('↻')
   })
 })
