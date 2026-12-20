@@ -1,4 +1,4 @@
-{
+﻿{
   "expo": {
     "name": "Eurydice",
     "slug": "eurydice-mobile",
@@ -20,7 +20,9 @@
       "expo-audio",
       "./plugins/withMsalGradle",
       "./plugins/withDebugKeystore",
-      "./plugins/withMsalRedirect"
+      "./plugins/withMsalRedirect",
+      "./plugins/withProguardRules"
     ]
   }
 }
+

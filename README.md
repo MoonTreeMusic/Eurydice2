@@ -28,6 +28,18 @@ npm test
 npm run build
 ```
 
+## The phone app
+
+The phone app is an Expo app in `apps/mobile`. It talks to the test API in Azure.
+
+There is a signed test APK in the [v0.1 release](https://github.com/MoonTreeMusic/Eurydice2/releases/tag/v0.1) so it can be tried on a phone without building it:
+
+```bash
+adb install app-release.apk
+```
+
+It is signed with the debug keystore, so the Android redirect URI it registers is the one already in the app registration, and it points at the test API and the test storage account.
+
 ## Stack
 
 - **Electron** — desktop shell, native file dialog
