@@ -10,4 +10,11 @@ export { ApiError, EurydiceApiClient, apiClient } from './api/client.js'
 export { apiScopeFor } from './api/config.js'
 export { formatDuration } from './format.js'
 export { groupByAlbum, groupByArtist, sortAlbumTracks } from './library.js'
+export {
+  buildShuffleQueue,
+  fisherYates,
+  nextIndex,
+  nextRepeat,
+  prevIndex,
+} from './queue.js'
 export { trackMatchesQuery } from './search.js'

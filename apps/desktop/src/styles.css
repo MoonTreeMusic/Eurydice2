@@ -1,4 +1,4 @@
-*, *::before, *::after {
+﻿*, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -201,7 +201,7 @@ body {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 16px;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -215,20 +215,27 @@ body {
   color: var(--text);
 }
 
-.btn-toggle.active {
-  color: var(--accent);
-}
+.btn-toggle.active { color: var(--accent-hover); }
 
 /* Small dot under an active toggle, like common music players. */
-.btn-toggle.active::after {
+  .btn-toggle.active::after { content: ''; position: absolute; bottom: 2px; width: 3px; height: 3px; border-radius: 50%; background: var(--accent-hover); }
+
+  /* The whole view repeats, which is a circle over the button rather than
+     the dot that means one song. */
+  .btn-toggle.repeat-all::after {
   content: '';
   position: absolute;
-  bottom: 2px;
-  width: 3px;
-  height: 3px;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: auto;
   border-radius: 50%;
-  background: var(--accent);
-}
+  border: 1px solid var(--accent);
+  background: transparent;
+  }
+
 
 /* Volume */
 .volume-control {
@@ -336,11 +343,7 @@ body {
   background: var(--surface2);
 }
 
-.artist-item.active {
-  background: var(--active);
-  border-left-color: var(--accent);
-  color: var(--accent);
-}
+.artist-item.active { background: var(--active); border-left-color: var(--accent-hover); color: var(--accent-hover); }
 
 .album-panel {
   flex: 1;
@@ -384,13 +387,9 @@ body {
   background: var(--surface2);
 }
 
-.track-row.active {
-  background: var(--active);
-}
+.track-row.active { background: var(--active); }
 
-.track-row.active .track-title-cell {
-  color: var(--accent);
-}
+.track-row.active .track-title-cell { color: var(--accent-hover); }
 
 .track-num {
   width: 28px;
@@ -401,9 +400,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.track-row.active .track-num {
-  color: var(--accent);
-}
+.track-row.active .track-num { color: var(--accent-hover); }
 
 .track-title-cell {
   padding: 5px 8px;
@@ -529,7 +526,7 @@ body {
   background: var(--border);
 }
 
-/* ── Header: tabs + search ───────────────────────────────────────────────── */
+/* â”€â”€ Header: tabs + search â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .view-tabs {
   display: flex;
   gap: 4px;
@@ -553,10 +550,7 @@ body {
   background: var(--surface2);
 }
 
-.view-tab.active {
-  color: var(--on-accent);
-  background: var(--accent);
-}
+.view-tab.active { color: var(--accent-dark); background: var(--accent-hover); }
 
 .search-input {
   -webkit-app-region: no-drag;
@@ -578,7 +572,7 @@ body {
   -webkit-app-region: no-drag;
 }
 
-/* ── View containers ─────────────────────────────────────────────────────── */
+/* â”€â”€ View containers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .flat-panel,
 .albums-panel {
   height: 100%;
@@ -607,7 +601,7 @@ body {
   max-width: 220px;
 }
 
-/* ── Albums view ─────────────────────────────────────────────────────────── */
+/* â”€â”€ Albums view â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .album-header {
   display: flex;
   align-items: center;
@@ -635,7 +629,7 @@ body {
   color: var(--text-muted);
 }
 
-/* ── Playlists view ──────────────────────────────────────────────────────── */
+/* â”€â”€ Playlists view â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .playlists {
   display: flex;
   height: 100%;
@@ -678,10 +672,7 @@ body {
   background: var(--surface2);
 }
 
-.playlist-item.active {
-  background: var(--surface2);
-  color: var(--accent);
-}
+.playlist-item.active { background: var(--surface2); color: var(--accent-hover); }
 
 .playlist-name {
   overflow: hidden;
@@ -713,7 +704,7 @@ body {
   font-weight: 700;
 }
 
-/* ── Modal prompt ────────────────────────────────────────────────────────── */
+/* â”€â”€ Modal prompt â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -912,3 +903,5 @@ body {
   gap: 8px;
   justify-content: flex-end;
 }
+
+
