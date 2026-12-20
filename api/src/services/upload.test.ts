@@ -1,13 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { getLibrary, saveLibrary, uploadTrackFile, ffprobePromisified } = vi.hoisted(() => ({
+const { getLibrary, saveLibrary, uploadTrackFile, listUserBlobs, ffprobePromisified } = vi.hoisted(() => ({
   getLibrary: vi.fn(),
   saveLibrary: vi.fn(),
   uploadTrackFile: vi.fn(),
+  listUserBlobs: vi.fn(),
   ffprobePromisified: vi.fn(),
 }))
 
-vi.mock('./blobStorage.js', () => ({ getLibrary, saveLibrary, uploadTrackFile }))
+vi.mock('./blobStorage.js', () => ({ getLibrary, saveLibrary, uploadTrackFile, listUserBlobs }))
 vi.mock('./ffprobe.js', () => ({ ffprobePromisified }))
 
 import { uploadTrack } from './library.js'
@@ -28,9 +29,11 @@ beforeEach(() => {
   getLibrary.mockReset()
   saveLibrary.mockReset()
   uploadTrackFile.mockReset()
+  listUserBlobs.mockReset()
   ffprobePromisified.mockReset()
   getLibrary.mockResolvedValue(emptyLibrary())
   saveLibrary.mockResolvedValue(undefined)
+  listUserBlobs.mockResolvedValue([])
   uploadTrackFile.mockImplementation(async (_alias: string, trackId: string) => `tracks/${trackId}/audio`)
 })
 

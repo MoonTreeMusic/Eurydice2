@@ -21,6 +21,30 @@ export interface Config {
   limits: {
     maxNewAccountsPerDay: number
     maxOpenRequestsPerAddress: number
+    /**
+     * How many times a user may pull from their own blobs in an hour.
+     *
+     * The stream link is signed rather than authenticated, so the route
+     * cannot count on the signed-in user: it counts on the alias the
+     * signature covers.
+     */
+    streamRequestsPerHourPerUser: number
+    /**
+     * How many bytes a user may pull from their own blobs in an hour.
+     *
+     * The transactions are cheap; the bytes that come with them are what
+     * costs. A request limit on its own does not bound that, because the same
+     * track can be asked for again and again.
+     */
+    streamBytesPerHourPerUser: number
+    /**
+     * How many bytes may be pulled from the blobs in an hour by one address.
+     *
+     * This is the bound on what the storage account can be billed for from
+     * one place. A person behind a shared address is part of it, so it is
+     * several times the per-user allowance.
+     */
+    streamBytesPerHourPerAddress: number
   }
   cors: {
     origins: string[]
@@ -35,6 +59,18 @@ export interface Config {
   upload: {
     maxBytes: number
     mimeTypes: Record<string, string>
+  }
+  storage: {
+    /**
+     * How much one user's library may hold, in bytes. Zero means no limit.
+     *
+     * The storage is not paid for yet, so this is a limit rather than a
+     * plan: it exists so that a public build of the app cannot be used to
+     * fill the storage account. When the storage is something people pay
+     * for, this becomes the allowance that comes with what they have paid
+     * for, and the account carries the plan it is on.
+     */
+    quotaBytesPerUser: number
   }
   stream: {
     expirySeconds: number
@@ -128,6 +164,16 @@ export function loadConfig(): Config {
     limits: {
       maxNewAccountsPerDay: parseInt(process.env.MAX_NEW_ACCOUNTS_PER_DAY || '50', 10),
       maxOpenRequestsPerAddress: parseInt(process.env.MAX_OPEN_REQUESTS_PER_ADDRESS || '1', 10),
+      streamRequestsPerHourPerUser: parseInt(
+        process.env.STREAM_REQUESTS_PER_HOUR_PER_USER || '600',
+        10
+      ),
+      streamBytesPerHourPerUser: parseSize(
+        process.env.STREAM_BYTES_PER_HOUR_PER_USER || '1gb'
+      ),
+      streamBytesPerHourPerAddress: parseSize(
+        process.env.STREAM_BYTES_PER_HOUR_PER_ADDRESS || '4gb'
+      ),
     },
     cors: {
       origins: corsOrigins.length > 0 ? corsOrigins : DEFAULT_CORS_ORIGINS,
@@ -145,6 +191,9 @@ export function loadConfig(): Config {
     upload: {
       maxBytes: parseSize(process.env.MAX_REQUEST_BODY_SIZE || '30mb'),
       mimeTypes: UPLOAD_MIME_TYPES,
+    },
+    storage: {
+      quotaBytesPerUser: parseSize(process.env.MAX_USER_STORAGE_BYTES || '1gb'),
     },
     stream: {
       expirySeconds: parseInt(process.env.STREAM_URL_EXPIRY_SECONDS || '3600', 10),

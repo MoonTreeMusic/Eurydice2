@@ -3,8 +3,12 @@ import { getTrackById } from '../services/library.js'
 import { getTrackBlobInfo, getTrackBlobStream } from '../services/blobStorage.js'
 import { isTrackId } from '../services/ulid.js'
 import { verifyStreamSignature } from '../services/streamUrls.js'
+import { getUsage, recordUsage, pruneUsage } from '../services/usage.js'
+import { config } from '../config/index.js'
 
 const router = Router()
+
+const HOUR_MS = 60 * 60 * 1000
 
 interface ByteRange {
   start: number
@@ -92,6 +96,59 @@ router.get('/:alias/:trackId/stream', async (req: Request, res: Response) => {
       })
       return
     }
+
+    // What this stream costs is counted before it is served. The signature
+    // has been verified by now, so the alias it covers is the user's and not
+    // something the caller chose.
+    const usage = getUsage(alias, HOUR_MS)
+    const bytes = range ? range.length : contentLength
+    const requestLimit = config.limits.streamRequestsPerHourPerUser
+    const byteLimit = config.limits.streamBytesPerHourPerUser
+
+    if (usage.requests + 1 > requestLimit) {
+      res.status(429).json({
+        error: 'TooManyRequests',
+        message:
+          `This account has made ${usage.requests} stream requests in the last ` +
+          `hour; the limit is ${requestLimit}`,
+        statusCode: 429,
+      })
+      return
+    }
+
+    if (byteLimit > 0 && usage.bytes + bytes > byteLimit) {
+      res.status(429).json({
+        error: 'TooManyRequests',
+        message:
+          `This account has streamed ${usage.bytes} bytes in the last hour; ` +
+          `the limit is ${byteLimit}`,
+        statusCode: 429,
+      })
+      return
+    }
+
+    // The address is the second bound: one place cannot pull more than this
+    // in an hour, however many accounts it holds.
+    const addressUsage = getUsage(`address:${req.ip}`, HOUR_MS)
+    const addressByteLimit = config.limits.streamBytesPerHourPerAddress
+
+    if (
+      addressByteLimit > 0 &&
+      addressUsage.bytes + bytes > addressByteLimit
+    ) {
+      res.status(429).json({
+        error: 'TooManyRequests',
+        message:
+          `This address has streamed ${addressUsage.bytes} bytes in the last ` +
+          `hour; the limit is ${addressByteLimit}`,
+        statusCode: 429,
+      })
+      return
+    }
+
+    recordUsage(alias, HOUR_MS, { requests: 1, bytes })
+    recordUsage(`address:${req.ip}`, HOUR_MS, { bytes })
+    pruneUsage(HOUR_MS)
 
     res.setHeader('Content-Type', contentType)
     res.setHeader('Accept-Ranges', 'bytes')
