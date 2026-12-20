@@ -32,7 +32,7 @@ npm run build
 
 The phone app is an Expo app in `apps/mobile`. It talks to the test API in Azure.
 
-There is a signed test APK in the [v0.1 release](https://github.com/MoonTreeMusic/Eurydice2/releases/tag/v0.1) so it can be tried on a phone without building it:
+There is a signed test APK in the [v0.1.1 release](https://github.com/MoonTreeMusic/Eurydice2/releases/tag/v0.1.1) so it can be tried on a phone without building it:
 
 ```bash
 adb install app-release.apk
@@ -55,4 +55,5 @@ It is signed with the debug keystore, so the Android redirect URI it registers i
 - Volume control with mute toggle
 - Queue: load and play multiple tracks sequentially
 - Error recovery on bad tracks
+
 
