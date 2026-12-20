@@ -1,11 +1,36 @@
 import type { Track, Playlist, PlaylistWithTracks } from '../types.js'
-import { getLibrary, saveLibrary, uploadTrackFile, deleteTrackFile } from './blobStorage.js'
+import {
+  getLibrary,
+  saveLibrary,
+  uploadTrackFile,
+  deleteTrackFile,
+  listUserBlobs,
+} from './blobStorage.js'
 import { ffprobePromisified } from './ffprobe.js'
 import { fileExtension, sanitizeDisplayFilename } from './filenames.js'
 import { mintPlaylistId, mintTrackId } from './ulid.js'
+import { config } from '../config/index.js'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
+
+/**
+ * The user's library is full.
+ *
+ * Thrown before anything is written, so the storage account never holds the
+ * file that would have taken it over the limit.
+ */
+export class StorageQuotaExceededError extends Error {
+  constructor(
+    readonly storedBytes: number,
+    readonly quotaBytes: number
+  ) {
+    super(
+      `The library holds ${storedBytes} bytes; the limit is ${quotaBytes}`
+    )
+    this.name = 'StorageQuotaExceededError'
+  }
+}
 
 export async function getAllTracks(alias: string, userAccessToken: string): Promise<Track[]> {
   const library = await getLibrary(alias, userAccessToken)
@@ -50,6 +75,8 @@ export async function uploadTrack(
   // there, rather than appearing twice in the library.
   const existing = library.tracks.find((t) => t.originalFilename === originalFilename)
   const trackId = existing ? existing.id : mintTrackId()
+
+  await checkStorageQuota(alias, userAccessToken, existing?.path, data.length)
 
   const tempFilePath = path.join(
     os.tmpdir(),
@@ -103,6 +130,38 @@ export async function uploadTrack(
   await saveLibrary(alias, library, userAccessToken)
 
   return { track, metadataFound }
+}
+
+/**
+ * Refuses a file that would take the user's library over its quota.
+ *
+ * The blobs are what the storage account is holding, so they are what the
+ * quota is measured against. The blob the file is about to replace is left
+ * out of the total, because it is about to be overwritten rather than added
+ * to.
+ */
+async function checkStorageQuota(
+  alias: string,
+  userAccessToken: string,
+  replacedPath: string | undefined,
+  incomingBytes: number
+): Promise<void> {
+  const quota = config.storage.quotaBytesPerUser
+
+  if (quota <= 0) {
+    return
+  }
+
+  const blobs = await listUserBlobs(alias, userAccessToken)
+
+  const stored = blobs.reduce(
+    (total, blob) => (blob.name === replacedPath ? total : total + blob.sizeBytes),
+    0
+  )
+
+  if (stored + incomingBytes > quota) {
+    throw new StorageQuotaExceededError(stored, quota)
+  }
 }
 
 export async function deleteTrack(

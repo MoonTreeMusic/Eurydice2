@@ -6,6 +6,7 @@ import {
   deleteTrack,
   getSetting,
   setSetting,
+  StorageQuotaExceededError,
 } from '../services/library.js'
 import { fileExtension, sanitizeDisplayFilename } from '../services/filenames.js'
 import { isTrackId } from '../services/ulid.js'
@@ -120,6 +121,17 @@ router.put(
 
       res.status(201).json({ track, metadataFound })
     } catch (error) {
+      if (error instanceof StorageQuotaExceededError) {
+        res.status(413).json({
+          error: 'StorageQuotaExceeded',
+          message:
+            `The library holds ${error.storedBytes} bytes and the limit is ` +
+            `${error.quotaBytes}. Delete something, or ask for more room.`,
+          statusCode: 413,
+        })
+        return
+      }
+
       console.error('Error uploading track:', error)
       res.status(500).json({
         error: 'InternalServerError',

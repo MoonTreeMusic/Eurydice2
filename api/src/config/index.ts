@@ -36,6 +36,18 @@ export interface Config {
     maxBytes: number
     mimeTypes: Record<string, string>
   }
+  storage: {
+    /**
+     * How much one user's library may hold, in bytes. Zero means no limit.
+     *
+     * The storage is not paid for yet, so this is a limit rather than a
+     * plan: it exists so that a public build of the app cannot be used to
+     * fill the storage account. When the storage is something people pay
+     * for, this becomes the allowance that comes with what they have paid
+     * for, and the account carries the plan it is on.
+     */
+    quotaBytesPerUser: number
+  }
   stream: {
     expirySeconds: number
   }
@@ -145,6 +157,9 @@ export function loadConfig(): Config {
     upload: {
       maxBytes: parseSize(process.env.MAX_REQUEST_BODY_SIZE || '30mb'),
       mimeTypes: UPLOAD_MIME_TYPES,
+    },
+    storage: {
+      quotaBytesPerUser: parseSize(process.env.MAX_USER_STORAGE_BYTES || '1gb'),
     },
     stream: {
       expirySeconds: parseInt(process.env.STREAM_URL_EXPIRY_SECONDS || '3600', 10),

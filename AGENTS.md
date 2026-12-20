@@ -70,6 +70,7 @@ cd api; npm run test   # Vitest
 | `MAX_OPEN_REQUESTS_PER_ADDRESS` | How many open requests one address may have. Default 1. |
 | `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. **Neither deployed app sets it**, so a packaged Electron app (which loads over `file://` and sends `Origin: null`) is blocked — see DESIGN.md §2.2. |
 | `MAX_REQUEST_BODY_SIZE` | Defaults to `30mb` (the App Service cap). It is also the per-file upload limit. Raise it locally while testing large files. |
+| `MAX_USER_STORAGE_BYTES` | How much one user's library may hold, e.g. `1gb`. `0` means no limit. The storage is not paid for yet, so this is a limit rather than a plan — it stops a public build of the app from filling the storage account. When the storage is paid for, it becomes the allowance that comes with the plan the account is on. |
 
 ## Authentication
 - **User sign-in only** — MSAL in the renderer (system browser popup).

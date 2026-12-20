@@ -211,6 +211,27 @@ export async function saveLibrary(alias: string, library: Library, userAccessTok
 }
 
 /**
+ * The blobs in a user's container, and how big each one is.
+ *
+ * The quota is about what the storage account is actually holding, so it is
+ * measured against the blobs rather than against what the library says,
+ * which can be out of step with them.
+ */
+export async function listUserBlobs(
+  alias: string,
+  userAccessToken: string
+): Promise<{ name: string; sizeBytes: number }[]> {
+  const containerClient = await ensureUserContainer(alias, userAccessToken)
+  const blobs: { name: string; sizeBytes: number }[] = []
+
+  for await (const blob of containerClient.listBlobsFlat()) {
+    blobs.push({ name: blob.name, sizeBytes: blob.properties.contentLength ?? 0 })
+  }
+
+  return blobs
+}
+
+/**
  * First-login provisioning (DESIGN.md §14.6).
  *
  * Idempotent: an account whose library already exists is left completely
