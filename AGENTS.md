@@ -71,6 +71,9 @@ cd api; npm run test   # Vitest
 | `CORS_ORIGINS` | Comma-separated browser origins. Defaults to the local dev origins. **Neither deployed app sets it**, so a packaged Electron app (which loads over `file://` and sends `Origin: null`) is blocked — see DESIGN.md §2.2. |
 | `MAX_REQUEST_BODY_SIZE` | Defaults to `30mb` (the App Service cap). It is also the per-file upload limit. Raise it locally while testing large files. |
 | `MAX_USER_STORAGE_BYTES` | How much one user's library may hold, e.g. `1gb`. `0` means no limit. The storage is not paid for yet, so this is a limit rather than a plan — it stops a public build of the app from filling the storage account. When the storage is paid for, it becomes the allowance that comes with the plan the account is on. |
+| `STREAM_REQUESTS_PER_HOUR_PER_USER` | How many times one user may pull from their own blobs in an hour. Defaults to 600. The stream link is signed rather than authenticated, so the route counts on the alias the signature covers. |
+| `STREAM_BYTES_PER_HOUR_PER_USER` | How many bytes one user may pull from their own blobs in an hour. Defaults to `1gb`. The transactions are cheap; the bytes are what costs, and a request limit alone does not bound that, because the same track can be asked for again and again. |
+| `STREAM_BYTES_PER_HOUR_PER_ADDRESS` | How much may be pulled from the blobs in an hour by one address, however many accounts it holds. Defaults to `4gb`. This is the bound on what the storage account can be billed for from one place, so it is several times the per-user figure: a person behind a shared address is part of it. |
 
 ## Authentication
 - **User sign-in only** — MSAL in the renderer (system browser popup).
