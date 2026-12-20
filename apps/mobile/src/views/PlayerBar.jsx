@@ -78,7 +78,7 @@ export function PlayerBar({ player }) {
           accessibilityRole="button"
           accessibilityLabel="Previous"
         >
-          <Text style={styles.playerGlyph}>⏮</Text>
+          <Text style={styles.playerGlyph}>❮</Text>
         </Pressable>
 
         <Pressable
@@ -87,7 +87,7 @@ export function PlayerBar({ player }) {
           accessibilityRole="button"
           accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
         >
-          <Text style={styles.playerGlyphPlay}>{isPlaying ? '⏸' : '▶'}</Text>
+          <Text style={styles.playerGlyphPlay}>{isPlaying ? '‖' : '▶︎'}</Text>
         </Pressable>
 
         <Pressable
@@ -96,7 +96,7 @@ export function PlayerBar({ player }) {
           accessibilityRole="button"
           accessibilityLabel="Next track"
         >
-          <Text style={styles.playerGlyph}>⏭</Text>
+          <Text style={styles.playerGlyph}>❯</Text>
         </Pressable>
 
         <Pressable

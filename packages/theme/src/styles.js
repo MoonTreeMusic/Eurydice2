@@ -182,11 +182,11 @@ export const styles = {
     justifyContent: 'center',
   },
   btnToggleLabel: {
-    fontSize: 13,
+    fontSize: 16,
     color: colors.textMuted,
   },
   btnToggleLabelActive: {
-    color: colors.accent,
+    color: colors.accentHover,
   },
   btnToggleHovered: {
     backgroundColor: colors.surface2,
@@ -735,4 +735,5 @@ export const styles = {
     justifyContent: 'flex-end',
   },
 }
+
 

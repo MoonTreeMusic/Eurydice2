@@ -77,7 +77,7 @@ export function PlayerBar({ player }) {
             aria-label="Previous (restarts track if more than 3s in; double-click for previous track)"
             title="Restart / previous · double-click for previous track"
           >
-            ⏮
+            ❮
           </button>
           <button
             className={`btn-play${isPlaying ? ' playing' : ''}`}
@@ -85,7 +85,7 @@ export function PlayerBar({ player }) {
             disabled={!currentTrack}
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
-            {isPlaying ? '⏸' : '▶'}
+            {isPlaying ? '‖' : '▶︎'}
           </button>
           <button
             className="btn-skip"
@@ -94,7 +94,7 @@ export function PlayerBar({ player }) {
             aria-label="Next track"
             title="Next track"
           >
-            ⏭
+            ❯
           </button>
           <button
               className={`btn-toggle${repeat !== 'off' ? ' active' : ''}${repeat === 'all' ? ' repeat-all' : ''}`}
