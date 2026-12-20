@@ -1,4 +1,4 @@
-# Eurydice
+﻿# Eurydice
 
 A desktop and mobile music player that helps humans listen to their music on their terms, wherever they are
 
@@ -42,10 +42,10 @@ It is signed with the debug keystore, so the Android redirect URI it registers i
 
 ## Stack
 
-- **Electron** — desktop shell, native file dialog
-- **React** — UI
-- **Vite** — build tooling
-- **HTML5 Audio API** — playback engine (mp3, m4a, flac, wav, ogg)
+- **Electron** â€” desktop shell, native file dialog
+- **React** â€” UI
+- **Vite** â€” build tooling
+- **HTML5 Audio API** â€” playback engine (mp3, m4a, flac, wav, ogg)
 
 ## Features (v0.1)
 
@@ -55,3 +55,4 @@ It is signed with the debug keystore, so the Android redirect URI it registers i
 - Volume control with mute toggle
 - Queue: load and play multiple tracks sequentially
 - Error recovery on bad tracks
+
