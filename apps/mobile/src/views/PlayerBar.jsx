@@ -15,11 +15,15 @@ export function PlayerBar({ player }) {
     currentTime,
     duration,
     volume,
+    shuffle,
+    repeat,
     togglePlay,
     seek,
     setVolume,
     skipNext,
     skipPrev,
+    toggleShuffle,
+    toggleRepeat,
   } = player
 
   // The usual rule for the back button: a track that is more than a few
@@ -58,6 +62,17 @@ export function PlayerBar({ player }) {
 
       <View style={styles.playerControls}>
         <Pressable
+          onPress={toggleShuffle}
+          style={[styles.btnToggle, shuffle && styles.btnToggleActive]}
+          accessibilityRole="button"
+          accessibilityLabel="Shuffle"
+          accessibilityState={{ selected: shuffle }}
+        >
+          <Text style={[styles.btnToggleLabel, shuffle && styles.btnToggleActive]}>🔀</Text>
+          {shuffle && <View style={styles.btnToggleDot} />}
+        </Pressable>
+
+        <Pressable
           onPress={back}
           style={[styles.playerButton, styles.playerButtonSkip]}
           accessibilityRole="button"
@@ -82,6 +97,19 @@ export function PlayerBar({ player }) {
           accessibilityLabel="Next track"
         >
           <Text style={styles.playerGlyph}>⏭</Text>
+        </Pressable>
+
+        <Pressable
+          onPress={toggleRepeat}
+          style={[styles.btnToggle, repeat !== 'off' && styles.btnToggleActive]}
+          accessibilityRole="button"
+          accessibilityLabel={`Repeat: ${repeat}`}
+          accessibilityState={{ selected: repeat !== 'off' }}
+        >
+          <Text style={[styles.btnToggleLabel, repeat !== 'off' && styles.btnToggleActive]}>
+            {repeat === 'one' ? '🔂' : '🔁'}
+          </Text>
+          {repeat !== 'off' && <View style={styles.btnToggleDot} />}
         </Pressable>
       </View>
 

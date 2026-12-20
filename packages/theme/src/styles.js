@@ -181,6 +181,13 @@ export const styles = {
     alignItems: 'center',
     justifyContent: 'center',
   },
+  btnToggleLabel: {
+    fontSize: 13,
+    color: colors.textMuted,
+  },
+  btnToggleLabelActive: {
+    color: colors.accent,
+  },
   btnToggleHovered: {
     backgroundColor: colors.surface2,
     color: colors.text,
