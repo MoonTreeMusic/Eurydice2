@@ -17,6 +17,14 @@ The tenant, the subscriptions and the storage accounts are **the user's**, not y
 - Before asking, say what you would change, which resources it touches, and why. Then wait for the answer.
 - If a write is approved for one resource, that is not approval for the next one.
 
+## Pull requests
+The merge is **the user's** decision, not yours.
+- **Never merge a pull request.** Not with `gh pr merge`, not through the API, not by pushing to `main` directly. `main` is protected, and it stays that way.
+- Opening a pull request and pushing to its branch is fine. Merging it is not.
+- "Publish", "ship it", "go ahead" and "make it live" mean pushing and opening the pull request. They do not mean merging it. If it is ambiguous, ask.
+- Say when a pull request is ready and stop there. The user merges it.
+- This applies to a pull request the user opened as well as one you opened.
+
 ## Project Structure
 - **Electron + React** desktop music player
 - **npm workspace**: `packages/*` and `apps/*` are the workspaces, `api/` keeps its own package
