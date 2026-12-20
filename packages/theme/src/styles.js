@@ -1,4 +1,4 @@
-/**
+﻿/**
  * The styles, as React Native style objects.
  *
  * React Native has no stylesheet, so every rule the desktop used to carry in
@@ -6,8 +6,8 @@
  * `StyleSheet.create`, because the theme package should not depend on
  * React Native to be read, and because the two are the same thing now.
  *
- * Properties that only the browser understands — the scrollbar, the outline
- * on focus, the app region that makes the window draggable — are not here.
+ * Properties that only the browser understands â€” the scrollbar, the outline
+ * on focus, the app region that makes the window draggable â€” are not here.
  * The desktop keeps those in a small stylesheet of its own.
  */
 
@@ -193,7 +193,7 @@ export const styles = {
     color: colors.text,
   },
   btnToggleActive: {
-    color: colors.accent,
+    color: colors.accentHover,
   },
   /** The small dot under an active toggle, like common music players. */
   btnToggleDot: {
@@ -290,7 +290,7 @@ export const styles = {
     backgroundColor: colors.surface2,
   },
   viewTabActive: {
-    backgroundColor: colors.accent,
+    backgroundColor: colors.accentHover,
   },
   // React Native has no inheritance: a Text does not take its colour from
   // the View around it, so every coloured label needs its own rule.
@@ -302,7 +302,7 @@ export const styles = {
     color: colors.text,
   },
   viewTabLabelActive: {
-    color: colors.onAccent,
+    color: colors.accentDark,
   },
   searchInput: {
     backgroundColor: colors.bg,
@@ -354,7 +354,7 @@ export const styles = {
   artistItemActive: {
     backgroundColor: colors.active,
     borderLeftColor: colors.accent,
-    color: colors.accent,
+    color: colors.accentHover,
   },
   albumPanel: {
     flex: 1,
@@ -406,7 +406,7 @@ export const styles = {
     color: colors.text,
   },
   trackTitleCellActive: {
-    color: colors.accent,
+    color: colors.accentHover,
   },
   trackMetaCell: {
     width: 220,
@@ -426,7 +426,7 @@ export const styles = {
     textAlign: 'right',
   },
   trackDurActive: {
-    color: colors.accent,
+    color: colors.accentHover,
   },
 
   /* Playlists */
@@ -471,7 +471,7 @@ export const styles = {
   },
   playlistItemActive: {
     backgroundColor: colors.surface2,
-    color: colors.accent,
+    color: colors.accentHover,
   },
   playlistName: {
     flex: 1,
@@ -735,3 +735,4 @@ export const styles = {
     justifyContent: 'flex-end',
   },
 }
+

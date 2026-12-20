@@ -13,13 +13,17 @@ export const colors = {
   border: '#333333',
   text: '#e0e0e0',
   textMuted: '#777777',
-  accent: '#1db954',
-  accentHover: '#1ed760',
+  /** The main colour: buttons, links, the things that act. */
+  accent: '#96456c',
+  /** The light colour: a button that is selected, active or hovered. */
+  accentHover: '#d3c0cb',
+  /** The dark colour: the mark's own, used where the light one sits on top. */
+  accentDark: '#4f0f21',
   danger: '#e04b4b',
   /** The row that is playing, or selected. */
-  active: '#1a2e1f',
+  active: '#4f0f21',
   /** Text drawn on top of the accent colour. */
-  onAccent: '#000000',
+  onAccent: '#ffffff',
   /** The handle of the seek bar. */
   thumb: '#ffffff',
 }

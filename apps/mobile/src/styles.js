@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native'
+﻿import { StyleSheet } from 'react-native'
 import { colors, radii, spacing, styles as themeStyles } from '@eurydice/theme'
 
 /**
@@ -58,7 +58,7 @@ export const styles = {
       color: colors.text,
     },
     rowTitleActive: {
-      color: colors.accent,
+      color: colors.accentHover,
     },
     rowMeta: {
       fontSize: 12,
@@ -163,3 +163,4 @@ export const styles = {
     },
   }),
 }
+
